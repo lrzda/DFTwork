@@ -28,6 +28,10 @@ export const IPC = {
   trajectory: "core:trajectory",
   checkInputs: "core:check-inputs",
   saveFile: "file:save",
+  /** 设置要监听的项目根（低频轮询），null 停止。 */
+  projectWatch: "project:watch",
+  /** 主进程 → 渲染进程：被监听的项目文件有变化。 */
+  projectChanged: "project:changed",
 } as const;
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC];
@@ -123,6 +127,18 @@ export interface SaveFileResult {
   path: string | null;
 }
 
+/** 项目文件监听：`root=null` 表示停止监听。 */
+export interface WatchProjectRequest {
+  root: string | null;
+}
+
+export interface WatchProjectState {
+  /** 当前正在监听的根目录；null = 没在监听。 */
+  watching: string | null;
+  /** 轮询间隔（毫秒）。 */
+  interval_ms: number;
+}
+
 /** 四项属性查询共用同一个入参形状：给任务目录或文件都行。 */
 export interface TaskRequest {
   taskAbsPath: string;
@@ -163,4 +179,8 @@ export interface DftworkApi {
   trajectory(req: TrajectoryRequest): Promise<Envelope<import("./dto").TrajectoryReport>>;
   checkInputs(req: CheckInputsRequest): Promise<Envelope<import("./dto").InputCheckReport[]>>;
   saveFile(req: SaveFileRequest): Promise<Envelope<SaveFileResult>>;
+  /** 让主进程低频盯住这个项目根目录（文件变化后发 `project:changed`）。 */
+  watchProject(req: WatchProjectRequest): Promise<Envelope<WatchProjectState>>;
+  /** 订阅「项目文件有变化」；返回取消订阅的函数。 */
+  onProjectChanged(cb: (payload: { root: string }) => void): () => void;
 }

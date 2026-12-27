@@ -9,6 +9,7 @@ import {
   Modal,
   Space,
   Spin,
+  Switch,
   Table,
   Tabs,
   Tag,
@@ -143,6 +144,20 @@ const EXPORT_MENU_ITEMS: MenuProps["items"] = [
   },
 ];
 
+/** 阶段一：忽略每次都变的 `observed_at` / `elapsed_ms`，只看「内容变没变」。 */
+function scanFingerprint(r: ScanReport): string {
+  return JSON.stringify({
+    root: r.root,
+    dirs_scanned: r.dirs_scanned,
+    tasks: r.tasks.map((t) => ({ ...t, observed_at: null })),
+    pending_dirs: r.pending_dirs,
+  });
+}
+
+function taskFingerprint(t: TaskSummary): string {
+  return JSON.stringify({ ...t, observed_at: null });
+}
+
 export default function App(): JSX.Element {
   // 冒烟/开发时可以通过 `?project=<路径>` 直接带初始目录（见 main/index.ts 的 DFTWORK_SMOKE_ROOT）
   const bootProject =
@@ -199,6 +214,8 @@ export default function App(): JSX.Element {
   const [showMoments, setShowMoments] = useState(
     () => new URLSearchParams(window.location.search).get("moments") === "1",
   );
+  /** 自动刷新（文件监听）：默认开；关掉后主进程会停止轮询。 */
+  const [autoRefresh, setAutoRefresh] = useState(true);
   const [overlayScene, setOverlayScene] = useState<StructureScene | null>(null);
   const [overlayLoading, setOverlayLoading] = useState(false);
   const [overlayError, setOverlayError] = useState<string | null>(null);
@@ -371,6 +388,61 @@ export default function App(): JSX.Element {
     },
     [absPathOf, fetchScene, pbc],
   );
+
+  /**
+   * 文件监听触发的静默刷新：重扫项目并更新任务表 / 选中任务，
+   * 不打断界面状态（与 doScan 的清空一切不同）。
+   */
+  const refreshScan = useCallback(async () => {
+    const current = report;
+    if (!current) return;
+    const request = ++scanRequestRef.current;
+    try {
+      const next = await api.scan(current.root);
+      if (request !== scanRequestRef.current) return;
+      if (scanFingerprint(next) === scanFingerprint(current)) return;
+      setReport(next);
+      if (!selected) return;
+      const updated = next.tasks.find((t) => t.rel_path === selected.rel_path);
+      if (!updated) {
+        // 任务目录没了：清掉选中，别让界面停在幽灵任务上
+        setSelected(null);
+        setSeries(null);
+        setScene(null);
+        setScfData(null);
+        setForceData(null);
+        setVibData(null);
+        setMagData(null);
+        setCheckReport(null);
+      } else if (taskFingerprint(updated) !== taskFingerprint(selected)) {
+        // 选中任务自己变了（状态/输出/输入变化）→ 重新走一遍选中流程
+        void pick(updated);
+      } else {
+        setSelected(updated);
+      }
+    } catch {
+      // 静默刷新失败不弹窗，下一轮监听还会再试
+    }
+  }, [report, selected, pick]);
+
+  // 文件监听：扫描成功后让主进程低频盯住当前项目根；关掉开关 / 换项目 / 卸载都会停。
+  useEffect(() => {
+    if (!report || !autoRefresh) {
+      void api.watchProject(null).catch(() => undefined);
+      return undefined;
+    }
+    void api.watchProject(report.root).catch(() => undefined);
+    return () => {
+      void api.watchProject(null).catch(() => undefined);
+    };
+  }, [report?.root, autoRefresh]);
+
+  // 主进程发现文件变化 → 静默重扫（不弹错、不清界面状态）
+  useEffect(() => {
+    return api.onProjectChanged(() => {
+      void refreshScan();
+    });
+  }, [refreshScan]);
 
   /** 切换 PBC：成键判据在核心里，所以必须重新要一次场景。 */
   const handlePbcChange = useCallback(
@@ -883,6 +955,22 @@ export default function App(): JSX.Element {
           扫描
         </Button>
       </Space.Compact>
+
+      <Space size={8} style={{ marginBottom: 12, marginTop: -4 }}>
+        <Switch
+          size="small"
+          checked={autoRefresh}
+          onChange={(v) => {
+            setAutoRefresh(v);
+            // 重新打开时补一次扫描：监听是按「快照差值」判变化的，
+            // 停了这段时间里发生的改动不会再触发事件。
+            if (v) void refreshScan();
+          }}
+        />
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          自动刷新：项目文件有变化时自动重扫（低频轮询，默认每 5 秒看一次）
+        </Text>
+      </Space>
 
       {error && (
         <Alert

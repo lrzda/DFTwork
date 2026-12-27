@@ -22,6 +22,7 @@ import type {
   StructureScene,
   VersionInfo,
   VibrationReport,
+  WatchProjectState,
 } from "@dftwork/shared";
 
 declare global {
@@ -123,6 +124,12 @@ export const api = {
     content: string,
     encoding: "utf8" | "base64" = "utf8",
   ): Promise<SaveFileResult> => unwrap(bridge().saveFile({ name, content, encoding })),
+  /** 让主进程低频盯住这个项目根（null 停止）；返回当前监听的根与轮询间隔。 */
+  watchProject: (root: string | null): Promise<WatchProjectState> =>
+    unwrap(bridge().watchProject({ root })),
+  /** 订阅「项目文件有变化」；返回取消订阅的函数。 */
+  onProjectChanged: (cb: (payload: { root: string }) => void): (() => void) =>
+    bridge().onProjectChanged(cb),
 };
 
 /** 把任意异常转成一句人话，用于界面提示。 */

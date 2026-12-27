@@ -29,6 +29,14 @@ const api: DftworkApi = {
   trajectory: (req) => ipcRenderer.invoke(IPC.trajectory, req),
   checkInputs: (req) => ipcRenderer.invoke(IPC.checkInputs, req),
   saveFile: (req) => ipcRenderer.invoke(IPC.saveFile, req),
+  watchProject: (req) => ipcRenderer.invoke(IPC.projectWatch, req),
+  onProjectChanged: (cb) => {
+    const listener = (_event: unknown, payload: { root: string }) => cb(payload);
+    ipcRenderer.on(IPC.projectChanged, listener as never);
+    return () => {
+      ipcRenderer.removeListener(IPC.projectChanged, listener as never);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld("dftwork", api);

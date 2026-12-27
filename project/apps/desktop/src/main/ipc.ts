@@ -5,6 +5,7 @@ import path from "node:path";
 import { DftworkError, IPC, type ErrorPayload } from "@dftwork/shared";
 import { callCore } from "./core";
 import { parseRequest, requests } from "./validation";
+import { setWatchRoot } from "./watch";
 
 type Envelope<T> =
   | { ok: true; data: T }
@@ -202,6 +203,12 @@ export function registerIpc(): void {
     wrap(() => {
       const req = parseRequest(requests.projectRoot, value);
       return callCore(["prune-backups", req.root], 120_000);
+    }),
+  );
+  ipcMain.handle(IPC.projectWatch, (_e, value: unknown) =>
+    wrap(async () => {
+      const req = parseRequest(requests.watch, value);
+      return setWatchRoot(req.root);
     }),
   );
 }
