@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Empty, Select, Slider, Space, Switch, Tag, Tooltip, Typography } from "antd";
-import type { ForcesResponse, StructureScene } from "@dftwork/shared";
+import type { ForcesResponse, MagnetizationReport, StructureScene } from "@dftwork/shared";
 import { DEFAULT_OPTIONS, type RenderOptions } from "./SceneRenderer";
 import { ThreeRenderer } from "./ThreeRenderer";
 import { legendOf } from "./elements";
@@ -40,6 +40,11 @@ interface Props {
   onShowOverlayChange: (v: boolean) => void;
   /** 这个任务有没有 CONTCAR（没有就禁用开关）。 */
   canOverlay: boolean;
+  /** 磁矩报告（可能还未加载）。逐原子箭头用其中最后一步的 per_atom。 */
+  magnetization: MagnetizationReport | null;
+  /** 磁矩箭头开关；打开时父组件负责按需请求磁矩数据。 */
+  showMoments: boolean;
+  onShowMomentsChange: (v: boolean) => void;
 }
 
 /**
@@ -64,6 +69,9 @@ export function StructureViewport({
   showOverlay,
   onShowOverlayChange,
   canOverlay,
+  magnetization,
+  showMoments,
+  onShowMomentsChange,
 }: Props): JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ThreeRenderer | null>(null);
@@ -102,6 +110,28 @@ export function StructureViewport({
     rendererRef.current?.setForces(forceSets[forceSetIndex] ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forces, forceSetIndex, ready]);
+
+  // 磁矩箭头开关同理：状态在父组件，这里同步进渲染选项。
+  useEffect(() => {
+    setOptions((o) => (o.showMoments === showMoments ? o : { ...o, showMoments }));
+  }, [showMoments]);
+
+  /** 最近一步带逐原子磁矩的离子步（steps 按时间顺序排）。 */
+  const momentStep = useMemo(() => {
+    if (!magnetization) return null;
+    for (let i = magnetization.steps.length - 1; i >= 0; i -= 1) {
+      if (magnetization.steps[i].per_atom.length > 0) return magnetization.steps[i];
+    }
+    return null;
+  }, [magnetization]);
+
+  /** 磁矩数据已加载但根本没有逐原子表 → 开关禁用（还没加载时先允许点）。 */
+  const momentsDisabled = magnetization !== null && !momentStep;
+
+  useEffect(() => {
+    if (!ready) return;
+    rendererRef.current?.setMoments(showMoments ? (momentStep?.per_atom ?? null) : null);
+  }, [ready, showMoments, momentStep]);
 
   /**
    * CONTCAR 叠加：先对齐再交给渲染器。
@@ -233,6 +263,13 @@ export function StructureViewport({
             </Tag>
           </Tooltip>
         )}
+        {showMoments && momentStep && (
+          <Tooltip title="箭头方向：共线计算（ISPIN=2）是沿 z 轴的自旋（正 up / 负 down）；非共线才是真实三维矢量">
+            <Tag color="purple" style={{ margin: 0, cursor: "help" }}>
+              磁矩 第 {momentStep.index} 步 · {momentStep.per_atom.length} 原子
+            </Tag>
+          </Tooltip>
+        )}
         {loading && (
           <Text type="secondary" style={{ fontSize: 12 }}>
             读取中…
@@ -357,6 +394,33 @@ export function StructureViewport({
                 />
               </Tooltip>
             )}
+            {/* 磁矩箭头：逐原子磁矩来自 OUTCAR 的 magnetization (x) 表（需 LORBIT=11） */}
+            <Tooltip
+              title={
+                momentsDisabled
+                  ? "这份 OUTCAR 没有逐原子磁矩表（需在 INCAR 里设 LORBIT=11 重算）"
+                  : "按 OUTCAR 的逐原子磁矩画箭头：长度 ∝ |m|，取最后一步"
+              }
+            >
+              <Space size={4} style={{ cursor: "help" }}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    whiteSpace: "nowrap",
+                    color: showMoments ? "#b37feb" : "#8b9bb4",
+                    userSelect: "none",
+                  }}
+                >
+                  磁
+                </Text>
+                <Switch
+                  size="small"
+                  checked={showMoments}
+                  disabled={momentsDisabled}
+                  onChange={onShowMomentsChange}
+                />
+              </Space>
+            </Tooltip>
             {/* CONTCAR 叠加：第二套结构半透明球，Kabsch 对齐后显示 RMSD */}
             <Tooltip
               title={

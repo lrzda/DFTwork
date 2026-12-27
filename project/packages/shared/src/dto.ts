@@ -202,16 +202,30 @@ export interface VibrationReport {
   note: string;
 }
 
+/** 一个原子在某个离子步的磁矩（μB）。 */
+export interface AtomMoment {
+  index: number;
+  /**
+   * 磁矩矢量（μB）。
+   *
+   * 共线 ISPIN=2（只有 `magnetization (x)` 表）时是 `[0, 0, mz]`——
+   * VASP 把 z 轴投影的表头写成 (x)；非共线（x/y/z 三张表）是真实矢量。
+   */
+  moment: [number, number, number];
+}
+
 /** 一个离子步的总磁矩。 */
 export interface MagneticStep {
   index: number;
   total_mu_b: number;
   interstitial_mu_b: number | null;
+  /** 逐原子磁矩（μB）。空数组 = 这一步没有逐原子表。 */
+  per_atom: AtomMoment[];
 }
 
 export interface MagnetizationReport {
   steps: MagneticStep[];
-  /** 是否有逐原子磁矩表。目前恒为 false（见 note 里的原因）。 */
+  /** 是否找到了逐原子磁矩表（`magnetization (x)` 块）。 */
   per_atom_available: boolean;
   note: string;
 }

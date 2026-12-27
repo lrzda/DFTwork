@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { ForceSet, StructureScene, Vec3 } from "@dftwork/shared";
+import type { AtomMoment, ForceSet, StructureScene, Vec3 } from "@dftwork/shared";
 import { elementStyle } from "./elements";
 import {
   invert3x3,
@@ -44,6 +44,8 @@ export class ThreeRenderer implements SceneRenderer {
   private forces: ForceSet | null = null;
   /** 叠加的第二套结构（已对齐）；null = 不叠加。 */
   private overlay: StructureScene | null = null;
+  /** 逐原子磁矩（最近一步）；null = 不画。 */
+  private moments: AtomMoment[] | null = null;
   private effects: RenderEffect[] = [];
   private clock = new THREE.Clock();
   /** 原子球列表，顺序与 `data.atoms` 一致。轨迹播放只改这些 mesh 的位置。 */
@@ -202,12 +204,29 @@ export class ThreeRenderer implements SceneRenderer {
     // ── 5. 力矢量箭头：长度 ∝ |F|（最大力 ≈ 包围盒最长边的 35%，可再乘用户倍率）
     if (this.options.showForces && this.forces && this.forces.atoms.length > 0) {
       root.add(
-        buildForceArrows({
-          forces: this.forces,
+        buildArrows({
+          arrows: this.forces.atoms.map((a) => ({ index: a.index, vector: a.force })),
           atomPositions,
           atomRadii,
           maxDim,
           scale: this.options.forceScale,
+          color: 0xff7a45,
+          emissive: 0x4a1800,
+        }),
+      );
+    }
+
+    // ── 5.5 磁矩箭头：逐原子磁矩（共线是沿 z 的标量，非共线是真实矢量）
+    if (this.options.showMoments && this.moments && this.moments.length > 0) {
+      root.add(
+        buildArrows({
+          arrows: this.moments.map((m) => ({ index: m.index, vector: m.moment })),
+          atomPositions,
+          atomRadii,
+          maxDim,
+          scale: 1,
+          color: 0xb37feb,
+          emissive: 0x2a1550,
         }),
       );
     }
@@ -242,6 +261,12 @@ export class ThreeRenderer implements SceneRenderer {
   /** 换一份力数据（换离子步 / 换任务）。showForces 打开时会立刻重画。 */
   setForces(force: ForceSet | null): void {
     this.forces = force;
+    if (this.data) this.setScene(this.data);
+  }
+
+  /** 换逐原子磁矩（null 清除）。showMoments 打开时会立刻重画。 */
+  setMoments(moments: AtomMoment[] | null): void {
+    this.moments = moments;
     if (this.data) this.setScene(this.data);
   }
 
@@ -281,6 +306,7 @@ export class ThreeRenderer implements SceneRenderer {
       "showBonds",
       "showForces",
       "forceScale",
+      "showMoments",
       "cellColor",
       "wrapPbc",
     ];
@@ -507,60 +533,71 @@ function buildBonds(input: BondBuildInput): THREE.Group {
   return group;
 }
 
-interface ForceArrowInput {
-  forces: ForceSet;
+interface ArrowSpec {
+  /** 对应 `data.atoms` 的下标。 */
+  index: number;
+  /** 方向与大小（力的 eV/Å 或磁矩的 μB）。 */
+  vector: [number, number, number];
+}
+
+interface ArrowInput {
+  arrows: ArrowSpec[];
   /** 与 `data.atoms` 一一对应的显示坐标（已减去几何中心）。 */
   atomPositions: THREE.Vector3[];
   /** 每个原子的显示半径，箭头从球面出发。 */
   atomRadii: number[];
-  /** 包围盒最长边，用来把最大力映射成可见长度。 */
+  /** 包围盒最长边，用来把最大矢量映射成可见长度。 */
   maxDim: number;
   /** 用户长度倍率。 */
   scale: number;
+  /** 箭头颜色与自发光（力=橙红，磁矩=紫）。 */
+  color: number;
+  emissive: number;
 }
 
 /**
- * 力矢量箭头：每个受力不为 0 的原子一支（杆 + 锥头）。
+ * 矢量箭头（力 / 磁矩共用）：每个矢量不为 0 的原子一支（杆 + 锥头）。
  *
- * - 长度 ∝ |F|：最大力那支 ≈ 包围盒最长边 × 0.35 × scale（倍率 1 时）；
+ * - 长度 ∝ |v|：最大那一支 ≈ 包围盒最长边 × 0.35 × scale（倍率 1 时）；
  * - 起点从原子表面出发（从球心画会被原子球吃掉一半）；
- * - 力来自 OUTCAR 的 TOTAL-FORCE 段，原子顺序与 POSCAR / CONTCAR 一致，
- *   所以直接用 `atom.index` 对应场景里的原子。
+ * - 原子顺序与 POSCAR / CONTCAR 一致，直接用 `index` 对应场景里的原子。
  */
-function buildForceArrows(input: ForceArrowInput): THREE.Group {
-  const { forces, atomPositions, atomRadii, maxDim, scale } = input;
+function buildArrows(input: ArrowInput): THREE.Group {
+  const { arrows, atomPositions, atomRadii, maxDim, scale, color, emissive } = input;
   const group = new THREE.Group();
 
-  const maxMag = forces.atoms.reduce((m, a) => Math.max(m, a.magnitude_ev_per_a), 0);
+  const maxMag = arrows.reduce((m, a) => Math.max(m, Math.hypot(...a.vector)), 0);
   if (!(maxMag > 1e-9) || !(maxDim > 0)) return group;
 
   const unit = (maxDim * 0.35 * scale) / maxMag;
   const shaftGeom = new THREE.CylinderGeometry(1, 1, 1, 8, 1, false);
   const headGeom = new THREE.ConeGeometry(1, 1, 14, 1);
   const material = new THREE.MeshStandardMaterial({
-    color: 0xff7a45,
-    emissive: 0x4a1800,
+    color,
+    emissive,
     roughness: 0.4,
     metalness: 0.15,
   });
   const up = new THREE.Vector3(0, 1, 0);
   const shaftRadius = Math.max(maxDim * 0.009, 0.028);
 
-  for (const atom of forces.atoms) {
-    const origin = atomPositions[atom.index];
+  for (const arrow of arrows) {
+    const origin = atomPositions[arrow.index];
     if (!origin) continue;
-    const [fx, fy, fz] = atom.force;
-    const mag = Math.hypot(fx, fy, fz);
+    const [vx, vy, vz] = arrow.vector;
+    const mag = Math.hypot(vx, vy, vz);
     if (!(mag > 1e-9)) continue;
 
-    const dir = new THREE.Vector3(fx, fy, fz).normalize();
+    const dir = new THREE.Vector3(vx, vy, vz).normalize();
     const len = mag * unit;
     if (!(len > 1e-4)) continue;
 
     const headLen = Math.min(len * 0.3, maxDim * 0.12);
     const shaftLen = Math.max(len - headLen, 1e-4);
     // 从原子球面出发（从球心画会被球体遮掉一截）
-    const start = origin.clone().addScaledVector(dir, (atomRadii[atom.index] ?? 0.2) + shaftRadius * 0.5);
+    const start = origin
+      .clone()
+      .addScaledVector(dir, (atomRadii[arrow.index] ?? 0.2) + shaftRadius * 0.5);
 
     const shaft = new THREE.Mesh(shaftGeom, material);
     shaft.position.copy(start).addScaledVector(dir, shaftLen / 2);

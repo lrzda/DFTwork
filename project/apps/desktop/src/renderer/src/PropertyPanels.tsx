@@ -401,6 +401,7 @@ export function MagnetizationPanel({ data }: { data: MagnetizationReport | null 
 
   const first = data.steps[0].total_mu_b;
   const last = data.steps[data.steps.length - 1].total_mu_b;
+  const lastStep = data.steps[data.steps.length - 1];
 
   return (
     <Space direction="vertical" size={8} style={{ width: "100%" }}>
@@ -450,6 +451,44 @@ export function MagnetizationPanel({ data }: { data: MagnetizationReport | null 
         共 {data.steps.length} 个离子步。球间磁矩是原子球之间区域的贡献，
         它与总磁矩之差近似为「球内」磁矩总和。
       </Text>
+
+      {lastStep.per_atom.length > 0 && (
+        <>
+          <Text strong style={{ fontSize: 13 }}>
+            第 {lastStep.index} 步 · 逐原子磁矩 |m|（μB）
+          </Text>
+          <div style={{ height: 190 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={lastStep.per_atom.map((a) => ({
+                  atom: a.index + 1,
+                  mag: Math.hypot(a.moment[0], a.moment[1], a.moment[2]),
+                  components: a.moment,
+                }))}
+                margin={{ top: 6, right: 12, bottom: 4, left: 6 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" opacity={0.28} />
+                <XAxis dataKey="atom" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} width={56} unit=" μB" />
+                <Tooltip
+                  formatter={(v: number, _name: string, item: { payload?: { components?: number[] } }) => {
+                    const c = item?.payload?.components;
+                    return c
+                      ? `${v.toFixed(4)}  (x=${c[0].toFixed(3)}, y=${c[1].toFixed(3)}, z=${c[2].toFixed(3)})`
+                      : v.toFixed(4);
+                  }}
+                />
+                <Bar dataKey="mag" name="|m|" fill="#b37feb" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            来源是 OUTCAR 的 <code>magnetization (x)</code> 表（需要 INCAR 里设 LORBIT=11）。
+            共线自旋极化只有 (x) 一张表，VASP 的投影轴其实是 z，所以界面按 z 分量画箭头；
+            非共线计算才有 (x)/(y)/(z) 三张表、对应真实三维矢量。
+          </Text>
+        </>
+      )}
     </Space>
   );
 }

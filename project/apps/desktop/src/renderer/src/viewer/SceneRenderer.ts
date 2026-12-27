@@ -1,4 +1,4 @@
-import type { ForceSet, StructureScene } from "@dftwork/shared";
+import type { AtomMoment, ForceSet, StructureScene } from "@dftwork/shared";
 
 /**
  * 结构渲染器接口（ADR-011）。
@@ -19,6 +19,8 @@ export interface RenderOptions {
   showForces: boolean;
   /** 力矢量长度倍率：1 = 最大力箭头 ≈ 包围盒最长边的 35%。 */
   forceScale: number;
+  /** 是否画逐原子磁矩箭头（数据由 `setMoments` 传入）。 */
+  showMoments: boolean;
   /**
    * 是否把原子折回原胞（PBC wrap）。
    *
@@ -41,6 +43,7 @@ export const DEFAULT_OPTIONS: RenderOptions = {
   showBonds: true,
   showForces: false,
   forceScale: 1,
+  showMoments: false,
   wrapPbc: false,
   background: "transparent",
   cellColor: "#5b7089",
@@ -83,6 +86,9 @@ export interface SceneRenderer {
 
   /** 传入某个离子步的力（null 清除）。配合 options.showForces 生效。 */
   setForces(force: ForceSet | null): void;
+
+  /** 传入逐原子磁矩（null 清除）。配合 options.showMoments 生效。 */
+  setMoments(moments: AtomMoment[] | null): void;
 
   /**
    * 叠加的第二套结构（已对齐，null 清除）。

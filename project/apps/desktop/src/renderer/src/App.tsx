@@ -195,6 +195,10 @@ export default function App(): JSX.Element {
   const [showOverlay, setShowOverlay] = useState(
     () => new URLSearchParams(window.location.search).get("overlay") === "1",
   );
+  /** 3D 结构里的磁矩箭头开关；可由 ?moments=1 预置。 */
+  const [showMoments, setShowMoments] = useState(
+    () => new URLSearchParams(window.location.search).get("moments") === "1",
+  );
   const [overlayScene, setOverlayScene] = useState<StructureScene | null>(null);
   const [overlayLoading, setOverlayLoading] = useState(false);
   const [overlayError, setOverlayError] = useState<string | null>(null);
@@ -661,30 +665,34 @@ export default function App(): JSX.Element {
     const abs = absPathOf(selected);
     if (!abs) return;
 
+    const needForces = rightTab === "force" || (rightTab === "structure" && showForces);
+    const needMagnetization =
+      rightTab === "magnetization" || (rightTab === "structure" && showMoments);
     const need =
       (rightTab === "scf" && !scfData) ||
-      (rightTab === "force" && !forceData) ||
+      (needForces && !forceData) ||
       (rightTab === "vibration" && !vibData) ||
-      (rightTab === "magnetization" && !magData) ||
-      (rightTab === "structure" && showForces && !forceData);
+      (needMagnetization && !magData);
     if (!need) return;
 
     let cancelled = false;
     const load = async (): Promise<void> => {
-      setPanelLoading(rightTab === "structure" ? "力矢量" : rightTab);
+      setPanelLoading(
+        rightTab === "structure" ? (needMagnetization && !magData ? "磁矩" : "力矢量") : rightTab,
+      );
       try {
         if (rightTab === "scf") {
           const d = await api.scf(abs);
           if (!cancelled) setScfData(d);
-        } else if (rightTab === "force" || rightTab === "structure") {
+        } else if (needForces && !forceData) {
           const d = await api.forces(abs);
           if (!cancelled) setForceData(d);
+        } else if (needMagnetization && !magData) {
+          const d = await api.magnetization(abs);
+          if (!cancelled) setMagData(d);
         } else if (rightTab === "vibration") {
           const d = await api.vibrations(abs);
           if (!cancelled) setVibData(d);
-        } else if (rightTab === "magnetization") {
-          const d = await api.magnetization(abs);
-          if (!cancelled) setMagData(d);
         }
       } catch (e) {
         if (!cancelled) setError(describeError(e));
@@ -696,7 +704,7 @@ export default function App(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [rightTab, selected, absPathOf, scfData, forceData, vibData, magData, showForces]);
+  }, [rightTab, selected, absPathOf, scfData, forceData, vibData, magData, showForces, showMoments]);
 
   // CONTCAR 叠加：开关打开才读（结构标签页按需）。没有 CONTCAR 就提示；
   // 切 PBC 时 overlayScene 被清空，这里会按新模式重读。
@@ -1028,6 +1036,9 @@ export default function App(): JSX.Element {
                             showOverlay={showOverlay}
                             onShowOverlayChange={setShowOverlay}
                             canOverlay={Boolean(selected?.outputs.contcar)}
+                            magnetization={magData}
+                            showMoments={showMoments}
+                            onShowMomentsChange={setShowMoments}
                           />
                         ),
                       },
