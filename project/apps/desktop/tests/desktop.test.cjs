@@ -13,6 +13,7 @@ const cases = [
   ["Hermes chat resumes and follows the scanned project", "hermes-chat.e2e.cjs", 90_000],
   ["input check panel renders result and re-requests", "check-inputs.e2e.cjs", 90_000],
   ["export menu writes csv / structure / chart / report files", "export.e2e.cjs", 90_000],
+  ["force arrows toggle loads forces and switches ionic step", "forces.e2e.cjs", 60_000],
 ];
 
 function stopProcessTree(child) {
