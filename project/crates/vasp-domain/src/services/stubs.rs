@@ -5,11 +5,6 @@
 
 use crate::{BuildPlan, DomainError, DomainResult};
 
-/// 对应 `reference/VASPFlow/input-checker.js`（365 行）。
-pub fn validate_inputs(_profile: &str, _files: &[(&str, String)]) -> DomainResult<()> {
-    Err(DomainError::NotImplemented("validate_inputs"))
-}
-
 /// 对应 `reference/VASPFlow/input-builder.js` 的 `buildOneTask`（195 行 / 15 次 IO）。
 /// 实现时必须拆成「纯计划生成」与「写盘」两段，本函数只产计划。
 pub fn plan_build(_sources: &[String], _options: &str) -> DomainResult<BuildPlan> {

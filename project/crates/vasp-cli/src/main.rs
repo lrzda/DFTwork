@@ -40,6 +40,9 @@ fn main() {
         Commands::Vibrations { task } => commands::vibrations(&task),
         Commands::Trajectory { task } => commands::trajectory(&task),
         Commands::Compare { tasks } => commands::compare(&tasks),
+        Commands::CheckInputs { root, task, profile } => {
+            commands::check_inputs(&root, &task, &profile)
+        }
         Commands::Build { source, target, set, root, file } => {
             commands::build(&source, &target, &set, root.as_deref(), &file)
         }

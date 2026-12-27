@@ -3,7 +3,7 @@ use vasp_application::ports::Fs as FsPort;
 use vasp_infrastructure::{HermesCli, HermesRunner, LocalFs};
 use vasp_application::{
     GetTrajectory,
-    AnalyzeTask, ApplyPlan, BuildInputs, BuildRequest, CompareTasks, GetConvergence, GetForces, GetMagnetization, GetScf, GetStructureScene,
+    AnalyzeTask, ApplyPlan, BuildInputs, BuildRequest, CheckInputs, CompareTasks, GetConvergence, GetForces, GetMagnetization, GetScf, GetStructureScene,
     GetVibrations, GetProjectState, PruneBackups, RecoverInterrupted, Rollback, ScanProject,
     BuildStore,
 };
@@ -85,6 +85,12 @@ pub fn compare(tasks: &[String]) -> anyhow::Result<()> {
     let paths: Vec<std::path::PathBuf> = tasks.iter().map(std::path::PathBuf::from).collect();
     let report = CompareTasks::new(&fs).execute(&paths)?;
     emit(&serde_json::json!({ "ok": true, "data": report }))
+}
+
+pub fn check_inputs(root: &str, tasks: &[String], profile: &str) -> anyhow::Result<()> {
+    let fs = LocalFs::new();
+    let reports = CheckInputs::new(&fs).execute(Path::new(root), tasks, profile)?;
+    emit(&serde_json::json!({ "ok": true, "data": reports }))
 }
 
 pub fn build(

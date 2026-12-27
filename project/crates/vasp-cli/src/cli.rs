@@ -76,6 +76,18 @@ pub enum Commands {
         tasks: Vec<String>,
     },
 
+    /// 检查任务输入文件（INCAR / POSCAR / KPOINTS / POTCAR）之间是否自相一致。
+    CheckInputs {
+        /// 项目根目录。
+        root: String,
+        /// 任务目录（相对 root），可重复：--task 01-relax --task 02-static
+        #[arg(long = "task", required = true, value_name = "REL")]
+        task: Vec<String>,
+        /// 检查规则：basic-inputs / static-scf / structure-optimization / frequency-zpe / aimd / neb
+        #[arg(long, default_value = "basic-inputs")]
+        profile: String,
+    },
+
     /// 以某个任务为模板生成输入计划（只保存 pending，不修改业务文件）。
     Build {
         /// 源任务目录（绝对路径，或相对 --root）。

@@ -6,9 +6,12 @@
 //! 实现顺序见 docs/roadmap.md 的 M1 / R3。
 
 use crate::dto::{FileNode, TaskSummary, TextPreview};
+use crate::ports::{Fs, MAX_FULL_READ};
 use crate::{AppError, AppResult};
 use std::path::Path;
-use vasp_domain::{BuildPlan, BuildReceipt, InputCheckReport};
+use vasp_domain::{
+    validate_inputs, BuildPlan, BuildReceipt, InputCheck, InputCheckCode, InputCheckReport,
+};
 
 fn todo<T>(what: &str) -> AppResult<T> {
     Err(AppError::NotImplemented(what.to_string()))
@@ -47,10 +50,73 @@ impl ReadTaskFile {
 }
 
 /// 批量校验输入文件的一致性。
-pub struct CheckInputs;
-impl CheckInputs {
-    pub fn execute(_rels: &[String], _profile: &str) -> AppResult<Vec<InputCheckReport>> {
-        todo("CheckInputs（依赖 domain::validate_inputs）")
+///
+/// 每个任务读 INCAR / POSCAR / KPOINTS / POTCAR（成功读到的才进 `files`），
+/// 交给 [`validate_inputs`] 做纯文本检查；读失败单独记一条 `FILE_READ` 失败项。
+pub struct CheckInputs<'a> {
+    fs: &'a dyn Fs,
+}
+
+impl<'a> CheckInputs<'a> {
+    pub fn new(fs: &'a dyn Fs) -> Self {
+        Self { fs }
+    }
+
+    pub fn execute(
+        &self,
+        root: &Path,
+        rels: &[String],
+        profile: &str,
+    ) -> AppResult<Vec<InputCheckReport>> {
+        const NAMES: [&str; 4] = ["INCAR", "POSCAR", "KPOINTS", "POTCAR"];
+
+        let mut reports = Vec::with_capacity(rels.len());
+        for rel in rels {
+            let dir = root.join(rel);
+            if !self.fs.is_dir(&dir) {
+                reports.push(InputCheckReport::from_items(
+                    rel.clone(),
+                    vec![InputCheck::new(
+                        "TASK_DIR",
+                        InputCheckCode::Fail,
+                        format!("任务目录不存在：{}", dir.display()),
+                    )],
+                ));
+                continue;
+            }
+
+            let mut files: Vec<(&str, String)> = Vec::new();
+            let mut read_failures: Vec<(String, String)> = Vec::new();
+            for name in NAMES {
+                let path = dir.join(name);
+                if !self.fs.exists(&path) {
+                    continue;
+                }
+                match self.fs.read_text(&path, MAX_FULL_READ) {
+                    Ok(text) => files.push((name, text)),
+                    Err(error) => {
+                        read_failures.push((name.to_string(), error.message().to_string()))
+                    }
+                }
+            }
+
+            let mut report = validate_inputs(rel, profile, &files);
+            for (name, error) in read_failures {
+                report.items.push(InputCheck::new(
+                    "FILE_READ",
+                    InputCheckCode::Fail,
+                    format!("{name} 无法读取：{error}"),
+                ));
+            }
+            // 追加了 FILE_READ 之后重新折叠 overall（from_items 只算过一次）
+            report.overall = report
+                .items
+                .iter()
+                .map(|i| i.code)
+                .fold(InputCheckCode::NotRequested, |a, b| a.worst(b));
+            reports.push(report);
+        }
+        Ok(reports)
     }
 }
 

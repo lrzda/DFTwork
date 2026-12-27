@@ -413,3 +413,112 @@ fn conflict_errors_keep_their_code_in_stdout_json() {
     assert_eq!(envelope["error"]["code"], "CONFLICT");
     assert!(!other_root.join("task/INCAR").exists());
 }
+
+const POSCAR_SI_O: &str = "\
+Si O
+1.0
+   5.43 0.0 0.0
+   0.0 5.43 0.0
+   0.0 0.0 5.43
+Si O
+1 1
+Direct
+0.0 0.0 0.0
+0.25 0.25 0.25
+";
+
+const KPOINTS_GAMMA: &str = "\
+K-Points
+0
+Gamma
+2 2 2
+0 0 0
+";
+
+fn potcar_text(elements: &[&str]) -> String {
+    elements
+        .iter()
+        .map(|e| format!("PAW_PBE {e} 01Jan2000\n   TITEL  = PAW_PBE {e} 01Jan2000\n"))
+        .collect::<String>()
+}
+
+#[test]
+fn check_inputs_reports_pass_and_fail_per_task() {
+    let temp = TestDir::new("check-inputs");
+    let root = temp.path();
+
+    let good = root.join("01-static");
+    std::fs::create_dir_all(&good).unwrap();
+    std::fs::write(good.join("POSCAR"), POSCAR_SI_O).unwrap();
+    std::fs::write(good.join("POTCAR"), potcar_text(&["Si", "O"])).unwrap();
+    std::fs::write(good.join("INCAR"), "ENCUT = 520\nNSW = 0\nIBRION = -1\n").unwrap();
+    std::fs::write(good.join("KPOINTS"), KPOINTS_GAMMA).unwrap();
+
+    let bad = root.join("02-relax-misordered");
+    std::fs::create_dir_all(&bad).unwrap();
+    std::fs::write(bad.join("POSCAR"), POSCAR_SI_O).unwrap();
+    std::fs::write(bad.join("POTCAR"), potcar_text(&["O", "Si"])).unwrap();
+    std::fs::write(bad.join("INCAR"), "ENCUT = 520\nNSW = 100\nIBRION = 2\n").unwrap();
+    std::fs::write(bad.join("KPOINTS"), KPOINTS_GAMMA).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_vaspcore"))
+        .arg("check-inputs")
+        .arg(root)
+        .args([
+            "--task",
+            "01-static",
+            "--task",
+            "02-relax-misordered",
+            "--profile",
+            "static-scf",
+        ])
+        .output()
+        .expect("运行 check-inputs");
+
+    assert!(output.status.success(), "{}", failure_details(&output));
+    assert!(output.stderr.is_empty(), "{}", failure_details(&output));
+    let envelope: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("stdout 必须是 JSON 信封");
+    assert_eq!(envelope["ok"], true);
+
+    let data = envelope["data"].as_array().expect("data 必须是数组");
+    assert_eq!(data.len(), 2);
+    assert_eq!(data[0]["rel_path"], "01-static");
+    assert_eq!(data[0]["overall"], "PASS");
+    assert_eq!(data[1]["rel_path"], "02-relax-misordered");
+    assert_eq!(data[1]["overall"], "FAIL");
+
+    let order = data[1]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["rule"] == "POSCAR_POTCAR_ORDER")
+        .expect("必须报告元素顺序项");
+    assert_eq!(order["code"], "FAIL");
+    assert!(order["message"].as_str().unwrap().contains("不一致"));
+
+    let rules = data[1]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["rule"] == "PROFILE_RULES")
+        .expect("必须报告 profile 规则项");
+    assert_eq!(rules["code"], "FAIL");
+}
+
+#[test]
+fn check_inputs_reports_missing_task_directory() {
+    let temp = TestDir::new("check-inputs-missing");
+    let output = Command::new(env!("CARGO_BIN_EXE_vaspcore"))
+        .arg("check-inputs")
+        .arg(temp.path())
+        .args(["--task", "no-such-task", "--profile", "basic-inputs"])
+        .output()
+        .expect("运行 check-inputs");
+
+    assert!(output.status.success(), "{}", failure_details(&output));
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let data = envelope["data"].as_array().unwrap();
+    assert_eq!(data[0]["overall"], "FAIL");
+    assert_eq!(data[0]["items"][0]["rule"], "TASK_DIR");
+}
