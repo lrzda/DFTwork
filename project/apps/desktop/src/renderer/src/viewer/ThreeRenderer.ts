@@ -531,7 +531,7 @@ function buildForceArrows(input: ForceArrowInput): THREE.Group {
     metalness: 0.15,
   });
   const up = new THREE.Vector3(0, 1, 0);
-  const shaftRadius = Math.max(maxDim * 0.012, 0.035);
+  const shaftRadius = Math.max(maxDim * 0.009, 0.028);
 
   for (const atom of forces.atoms) {
     const origin = atomPositions[atom.index];
