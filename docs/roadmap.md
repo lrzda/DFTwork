@@ -11,7 +11,7 @@
 | 里程碑 | 当前实现 | 验收状态与主要缺口 |
 |---|---|---|
 | **M0 工程骨架** | pnpm workspace、Electron + React、Rust workspace、IPC 与 CLI 均可运行 | 🟡 基础可用；桌面单实例锁已通过双进程验收；聊天历史按用户要求暂不持久化 |
-| **M1 Rust 内核** | 四个 crate；扫描、状态、结构、收敛、属性解析与输入一致性检查（`check-inputs`）已接入 CLI | 🟡 本批解析回归通过；对拍覆盖仍不足；输入检查界面已接但未做永久 E2E |
+| **M1 Rust 内核** | 四个 crate；扫描、状态、结构、收敛、属性解析与输入一致性检查（`check-inputs`）已接入 CLI | 🟡 本批解析回归通过；对拍覆盖仍不足；输入检查界面已接并有永久 E2E |
 | **M2 查看器** | 项目扫描、任务表、统计、收敛图、3D 结构与多任务对比 | 🟡 真实 Electron 手动切换项目并生成计划通过；四类过期响应已有模拟 IPC 永久回归，文件浏览、真实后端延迟与其他属性面板自动化未完成 |
 | **M2.5 属性面板** | SCF、每原子力、应力、频率、力常数、总磁矩 | 🟡 面板已接入；首离子步编号已修正，完整真实 OUTCAR 验收仍需继续 |
 | **M3 AI 通道** | H1：任务分析 CLI、项目 cwd 自由对话、会话续接、文本与用量显示 | 🟢 H1 自由对话及真实续接已验收；聊天仅存内存；固定任务真实分析未单独验收，H2 插件工具面未实现 |
@@ -65,7 +65,7 @@ P0 完成不代表备份可替代独立数据备份。桌面单实例锁现已�
 
 ### P3：补齐工程化与发布验收（本机发布验收已完成）
 
-桌面单实例锁已落地并通过真实双进程验收：第二实例以退出码 0 退出，首实例已有窗口恢复、显示并聚焦。P0 UI 往返、单实例、四类过期响应和 Hermes mock 对话共 4 组场景已沉淀为永久测试，由 `pnpm test:desktop` 统一构建和运行。该锁仅约束桌面应用，不保护外部 CLI 或其他进程并发写同一项目。
+桌面单实例锁已落地并通过真实双进程验收：第二实例以退出码 0 退出，首实例已有窗口恢复、显示并聚焦。P0 UI 往返、单实例、四类过期响应、Hermes mock 对话和输入检查面板共 5 组场景已沉淀为永久测试，由 `pnpm test:desktop` 统一构建和运行。该锁仅约束桌面应用，不保护外部 CLI 或其他进程并发写同一项目。
 
 1. 已新增 Windows CI，运行 golden 重建校验、`cargo test --workspace`、`cargo check --workspace`、前端 typecheck/build 和真实 CLI/Electron 集成测试。远端推送暴露了两处必红根因，均在 v0.3.1 修复，**最新运行（`d5c6b35`）2m49s 全绿**：`rust-toolchain.toml` 的 channel 写成 `stable-x86_64-pc-windows-gnu` 被新版 rustup 拒绝（`target tuple in channel name`）；Hermes 对话测试假定临时目录路径不含 8.3 短名（Rust 与 e2e 各一处）。CI 另改用官方 npm / Electron 源。
 2. 已加入 3 个入库合成夹具、显式必需清单和可重复生成的 golden；缺文件/读取失败会报错，重复生成无差异，CI 会检查基准漂移。
@@ -82,7 +82,8 @@ P0 完成不代表备份可替代独立数据备份。桌面单实例锁现已�
 - 输入一致性检查已实现：`domain::validate_inputs` 替换 `services/stubs.rs` 的占位，新增 `check-inputs` CLI。覆盖 POSCAR↔POTCAR 元素顺序、Selective dynamics 标记完整性、KPOINTS 网格、INCAR 可解析性与 6 种 profile 规则（basic-inputs / static-scf / structure-optimization / frequency-zpe / aimd / neb）。
 - 另有 6 条语义级规则（上游 input-checker 没有）：`INCAR_ISPIN_MAGMOM`、`INCAR_ICHARG_CHGCAR`、`INCAR_IBRION_NSW`、`INCAR_ISIF_IBRION`、`INCAR_ENCUT_ENMAX`、`INCAR_EDIFFG_SIGN`。
 - 界面：右侧新增「输入检查」标签页（profile 下拉 + 逐项结果表，evidence 可展开）；IPC 通道 `core:check-inputs`，经 shared 类型 / Zod 校验 / preload / api.ts 全链路。
-- `cargo test --workspace --locked` 共 **152 项通过**（domain 103、application 13、CLI 契约 13、infrastructure 2、parity 1、解析回归 2、persistence 8、write_safety 10）；新增 domain 22 项 + CLI 契约 2 项。界面尚无永久 E2E。
+- `cargo test --workspace --locked` 共 **152 项通过**（domain 103、application 13、CLI 契约 13、infrastructure 2、parity 1、解析回归 2、persistence 8、write_safety 10）；新增 domain 22 项 + CLI 契约 2 项。
+- 新增 1 组永久 Electron E2E（`check-inputs.e2e.cjs`）：真启动 app → 自动选中 task-bad → 断言 FAIL / 顺序不一致 / PASS 项 → 空 rels 被 Zod 拒 → 好任务 PASS → UI 切 profile 重跑 → 重新检查 → 点任务行切换。`pnpm test:desktop` 现为 5 组。
 
 ### 0.3.1（2026-11-23）
 
