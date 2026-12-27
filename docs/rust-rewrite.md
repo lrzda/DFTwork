@@ -46,11 +46,12 @@ Renderer → contextBridge → Electron Main → spawn vaspcore.exe → JSON
 | 类别 | 子命令 |
 |---|---|
 | 扫描与查看 | `scan`、`convergence`、`scene`、`magnetization`、`scf`、`forces`、`vibrations`、`trajectory`、`compare` |
+| 输入检查 | `check-inputs` |
 | 构建写入 | `build`、`apply`、`rollback` |
 | 项目写入状态 | `project-state`、`discard-plan`、`recover`、`prune-backups` |
 | AI 与系统 | `analyze`、`hermes-chat`、`hermes-probe`、`version` |
 
-早期规划中的 `files` / `read` / `check` / `discover` 等并未全部形成可用 CLI；`pending.rs` 和 `services/stubs.rs` 中的占位不能计为完成。
+早期规划中的 `files` / `read` / `discover` 等并未全部形成可用 CLI；`check` 已以 `check-inputs` 形态实现（界面未接）。`pending.rs` 和 `services/stubs.rs` 中的其余占位不能计为完成。
 
 P0 写入安全验收已完成：`build` 只保存 pending 计划，不修改业务文件；apply 在业务写入前持久化 manifest 与恢复 journal，回执和恢复状态可跨进程找回。保留策略、故障注入和真实 Electron apply→rollback 验收见 [roadmap.md](roadmap.md) P0。备份仍不是独立数据备份的替代品；桌面单实例锁已验收，但外部 CLI 或其他进程并发写同一项目仍不受保护。
 

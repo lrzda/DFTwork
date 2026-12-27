@@ -87,6 +87,7 @@ pnpm test:desktop
 | 总磁矩演化 | `magnetization` | 磁矩曲线 | 逐原子磁矩取决于 OUTCAR 是否有对应表 |
 | 3D 结构（成键 / PBC / 镜像原子） | `scene` | three.js 看板 | 渲染器注册表尚未实现 |
 | 多任务对比（INCAR diff + 曲线） | `compare` | 差异表 + 叠加图 | 扫描/结构/收敛/对比均有模拟 IPC 永久乱序回归，未覆盖真实后端延迟 |
+| 输入一致性检查 | `check-inputs` | —（界面未接） | POSCAR↔POTCAR 元素顺序、Selective dynamics 标记、KPOINTS 网格、INCAR 可解析性与 6 种 profile 规则 |
 | 轨迹播放（XDATCAR） | `trajectory` | 逐帧播放器 | 两遍流式抽样并保留末帧；变胞后段仍按首帧晶格渲染 |
 | 构建、apply、rollback | `build` / `apply` / `rollback` / `project-state` / `recover` | diff + 放行 + 历史回执 + 崩溃恢复 | P0 持久化、保留策略、故障注入及真实 UI 往返验收通过 |
 | Hermes 任务分析与自由对话 | `analyze` / `hermes-chat` / `hermes-probe` | 项目级对话框 | 以当前扫描 root 为 cwd，支持会话续接；聊天仅存内存，H2 插件工具面未实现 |

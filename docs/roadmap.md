@@ -11,7 +11,7 @@
 | 里程碑 | 当前实现 | 验收状态与主要缺口 |
 |---|---|---|
 | **M0 工程骨架** | pnpm workspace、Electron + React、Rust workspace、IPC 与 CLI 均可运行 | 🟡 基础可用；桌面单实例锁已通过双进程验收；聊天历史按用户要求暂不持久化 |
-| **M1 Rust 内核** | 四个 crate；扫描、状态、结构、收敛及属性解析已接入 CLI | 🟡 本批解析回归通过；对拍覆盖仍不足 |
+| **M1 Rust 内核** | 四个 crate；扫描、状态、结构、收敛、属性解析与输入一致性检查（`check-inputs`）已接入 CLI | 🟡 本批解析回归通过；对拍覆盖仍不足；输入检查界面未接 |
 | **M2 查看器** | 项目扫描、任务表、统计、收敛图、3D 结构与多任务对比 | 🟡 真实 Electron 手动切换项目并生成计划通过；四类过期响应已有模拟 IPC 永久回归，文件浏览、真实后端延迟与其他属性面板自动化未完成 |
 | **M2.5 属性面板** | SCF、每原子力、应力、频率、力常数、总磁矩 | 🟡 面板已接入；首离子步编号已修正，完整真实 OUTCAR 验收仍需继续 |
 | **M3 AI 通道** | H1：任务分析 CLI、项目 cwd 自由对话、会话续接、文本与用量显示 | 🟢 H1 自由对话及真实续接已验收；聊天仅存内存；固定任务真实分析未单独验收，H2 插件工具面未实现 |
@@ -76,6 +76,11 @@ P0 完成不代表备份可替代独立数据备份。桌面单实例锁现已�
 7. **本机发布验收（0.2.0 时期）**：release 内核及 NSIS / portable 0.2.0 包重建成功；解包版、NSIS 定制目录安装版和 portable 均使用隔离 APPDATA 完成启动、真实扫描和截图。包内内核输出版本 0.2.0；测试安装与隔离目录已卸载清理，安装包保留在 `apps/desktop/dist/`。这不代表其他干净 Windows 机器或代码签名验收。
 
 ## 3. 已验证基线
+
+### 0.3.1 之后（未发布）
+
+- 输入一致性检查已实现：`domain::validate_inputs` 替换 `services/stubs.rs` 的占位，新增 `check-inputs` CLI。覆盖 POSCAR↔POTCAR 元素顺序、Selective dynamics 标记完整性、KPOINTS 网格、INCAR 可解析性与 6 种 profile 规则（basic-inputs / static-scf / structure-optimization / frequency-zpe / aimd / neb）；界面尚未接入。
+- `cargo test --workspace --locked` 共 **142 项通过**（domain 93、application 13、CLI 契约 13、infrastructure 2、parity 1、解析回归 2、persistence 8、write_safety 10）；新增 domain 12 项 + CLI 契约 2 项。
 
 ### 0.3.1（2026-11-23）
 
