@@ -11,7 +11,7 @@
 | 里程碑 | 当前实现 | 验收状态与主要缺口 |
 |---|---|---|
 | **M0 工程骨架** | pnpm workspace、Electron + React、Rust workspace、IPC 与 CLI 均可运行 | 🟡 基础可用；桌面单实例锁已通过双进程验收；聊天历史按用户要求暂不持久化 |
-| **M1 Rust 内核** | 四个 crate；扫描、状态、结构、收敛、属性解析与输入一致性检查（`check-inputs`）已接入 CLI | 🟡 本批解析回归通过；对拍覆盖仍不足；输入检查界面未接 |
+| **M1 Rust 内核** | 四个 crate；扫描、状态、结构、收敛、属性解析与输入一致性检查（`check-inputs`）已接入 CLI | 🟡 本批解析回归通过；对拍覆盖仍不足；输入检查界面已接但未做永久 E2E |
 | **M2 查看器** | 项目扫描、任务表、统计、收敛图、3D 结构与多任务对比 | 🟡 真实 Electron 手动切换项目并生成计划通过；四类过期响应已有模拟 IPC 永久回归，文件浏览、真实后端延迟与其他属性面板自动化未完成 |
 | **M2.5 属性面板** | SCF、每原子力、应力、频率、力常数、总磁矩 | 🟡 面板已接入；首离子步编号已修正，完整真实 OUTCAR 验收仍需继续 |
 | **M3 AI 通道** | H1：任务分析 CLI、项目 cwd 自由对话、会话续接、文本与用量显示 | 🟢 H1 自由对话及真实续接已验收；聊天仅存内存；固定任务真实分析未单独验收，H2 插件工具面未实现 |
@@ -79,8 +79,10 @@ P0 完成不代表备份可替代独立数据备份。桌面单实例锁现已�
 
 ### 0.3.1 之后（未发布）
 
-- 输入一致性检查已实现：`domain::validate_inputs` 替换 `services/stubs.rs` 的占位，新增 `check-inputs` CLI。覆盖 POSCAR↔POTCAR 元素顺序、Selective dynamics 标记完整性、KPOINTS 网格、INCAR 可解析性与 6 种 profile 规则（basic-inputs / static-scf / structure-optimization / frequency-zpe / aimd / neb）；界面尚未接入。
-- `cargo test --workspace --locked` 共 **142 项通过**（domain 93、application 13、CLI 契约 13、infrastructure 2、parity 1、解析回归 2、persistence 8、write_safety 10）；新增 domain 12 项 + CLI 契约 2 项。
+- 输入一致性检查已实现：`domain::validate_inputs` 替换 `services/stubs.rs` 的占位，新增 `check-inputs` CLI。覆盖 POSCAR↔POTCAR 元素顺序、Selective dynamics 标记完整性、KPOINTS 网格、INCAR 可解析性与 6 种 profile 规则（basic-inputs / static-scf / structure-optimization / frequency-zpe / aimd / neb）。
+- 另有 6 条语义级规则（上游 input-checker 没有）：`INCAR_ISPIN_MAGMOM`、`INCAR_ICHARG_CHGCAR`、`INCAR_IBRION_NSW`、`INCAR_ISIF_IBRION`、`INCAR_ENCUT_ENMAX`、`INCAR_EDIFFG_SIGN`。
+- 界面：右侧新增「输入检查」标签页（profile 下拉 + 逐项结果表，evidence 可展开）；IPC 通道 `core:check-inputs`，经 shared 类型 / Zod 校验 / preload / api.ts 全链路。
+- `cargo test --workspace --locked` 共 **152 项通过**（domain 103、application 13、CLI 契约 13、infrastructure 2、parity 1、解析回归 2、persistence 8、write_safety 10）；新增 domain 22 项 + CLI 契约 2 项。界面尚无永久 E2E。
 
 ### 0.3.1（2026-11-23）
 
