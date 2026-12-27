@@ -42,6 +42,8 @@ export class ThreeRenderer implements SceneRenderer {
   private data: StructureScene | null = null;
   /** 当前要画的力（某一离子步）；null = 没有。 */
   private forces: ForceSet | null = null;
+  /** 叠加的第二套结构（已对齐）；null = 不叠加。 */
+  private overlay: StructureScene | null = null;
   private effects: RenderEffect[] = [];
   private clock = new THREE.Clock();
   /** 原子球列表，顺序与 `data.atoms` 一致。轨迹播放只改这些 mesh 的位置。 */
@@ -210,7 +212,12 @@ export class ThreeRenderer implements SceneRenderer {
       );
     }
 
-    // ── 6. 相机自适应：按包围盒外接球算距离，45° 视场下留 1.55 倍余量
+    // ── 6. 叠加结构（已对齐的 CONTCAR）：半透明球，不画键 / 晶胞
+    if (this.overlay && this.overlay.atoms.length > 0) {
+      root.add(buildOverlayAtoms(this.overlay, center, this.options.atomScale, sphere));
+    }
+
+    // ── 7. 相机自适应：按包围盒外接球算距离，45° 视场下留 1.55 倍余量
     const fovRad = (camera.fov * Math.PI) / 180;
     const radius = Math.sqrt(size.x ** 2 + size.y ** 2 + size.z ** 2) / 2 || maxDim / 2;
     const dist = (radius / Math.tan(fovRad / 2)) * 1.55;
@@ -227,7 +234,7 @@ export class ThreeRenderer implements SceneRenderer {
 
     this.home = { pos: camera.position.clone(), target: new THREE.Vector3(0, 0, 0) };
 
-    // ── 7. 自定义效果挂载点
+    // ── 8. 自定义效果挂载点
     const ctx: EffectContext = { root, scene: data, options: this.options };
     for (const e of this.effects) e.apply(ctx);
   }
@@ -235,6 +242,12 @@ export class ThreeRenderer implements SceneRenderer {
   /** 换一份力数据（换离子步 / 换任务）。showForces 打开时会立刻重画。 */
   setForces(force: ForceSet | null): void {
     this.forces = force;
+    if (this.data) this.setScene(this.data);
+  }
+
+  /** 换叠加结构（已对齐的坐标）。null 清除叠加。 */
+  setOverlay(overlay: StructureScene | null): void {
+    this.overlay = overlay;
     if (this.data) this.setScene(this.data);
   }
 
@@ -562,5 +575,42 @@ function buildForceArrows(input: ForceArrowInput): THREE.Group {
     group.add(head);
   }
 
+  return group;
+}
+
+/**
+ * 叠加结构的原子球：半透明、不画键。
+ *
+ * 坐标已经在上层做过 Kabsch 对齐（与目标结构同质心/朝向），这里只按同一个
+ * 几何中心 `center` 平移，坐标系与 `setScene` 里的原子完全一致。
+ */
+function buildOverlayAtoms(
+  overlay: StructureScene,
+  center: THREE.Vector3,
+  atomScale: number,
+  sphere: THREE.SphereGeometry,
+): THREE.Group {
+  const group = new THREE.Group();
+  // 统一的青色 ghost：与本体元素色区分开，一眼能看出「这是叠加的那套」
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x5ad1ff,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    roughness: 0.6,
+    metalness: 0.05,
+  });
+  for (const atom of overlay.atoms) {
+    const style = elementStyle(atom.element);
+    const mesh = new THREE.Mesh(sphere, mat);
+    // 比本体略大一圈，位移很小时也能露出边缘
+    mesh.scale.setScalar(Math.max(style.radius * atomScale, 0.06) * 1.3);
+    mesh.position.set(
+      atom.position[0] - center.x,
+      atom.position[1] - center.y,
+      atom.position[2] - center.z,
+    );
+    group.add(mesh);
+  }
   return group;
 }

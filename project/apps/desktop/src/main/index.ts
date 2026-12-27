@@ -77,6 +77,8 @@ function createWindow(): void {
     if (process.env.DFTWORK_SMOKE_BONDS) query.bonds = process.env.DFTWORK_SMOKE_BONDS;
     // 冒烟时可预置力矢量开关：forces=1
     if (process.env.DFTWORK_SMOKE_FORCES) query.forces = process.env.DFTWORK_SMOKE_FORCES;
+    // 冒烟时可预置结构叠加（CONTCAR）：overlay=1
+    if (process.env.DFTWORK_SMOKE_OVERLAY) query.overlay = process.env.DFTWORK_SMOKE_OVERLAY;
     if (process.env.DFTWORK_SMOKE_TAB) query.tab = process.env.DFTWORK_SMOKE_TAB;
     if (process.env.DFTWORK_SMOKE_PANEL) query.panel = process.env.DFTWORK_SMOKE_PANEL;
     // 结构视图的子标签：static / trajectory

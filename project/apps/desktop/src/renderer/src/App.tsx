@@ -191,6 +191,13 @@ export default function App(): JSX.Element {
   const [showForces, setShowForces] = useState(
     () => new URLSearchParams(window.location.search).get("forces") === "1",
   );
+  /** 结构叠加（CONTCAR）：可由 ?overlay=1 预置。 */
+  const [showOverlay, setShowOverlay] = useState(
+    () => new URLSearchParams(window.location.search).get("overlay") === "1",
+  );
+  const [overlayScene, setOverlayScene] = useState<StructureScene | null>(null);
+  const [overlayLoading, setOverlayLoading] = useState(false);
+  const [overlayError, setOverlayError] = useState<string | null>(null);
   /** 左侧表格里勾选的任务（rel_path），用于多任务对比。 */
   const [checked, setChecked] = useState<string[]>([]);
   const [compareData, setCompareData] = useState<CompareReport | null>(null);
@@ -346,6 +353,9 @@ export default function App(): JSX.Element {
       setVibData(null);
       setMagData(null);
       setCheckReport(null);
+      setOverlayScene(null);
+      setOverlayError(null);
+      setOverlayLoading(false);
       // 结构与收敛互不阻塞：一边失败不该让另一边也空着
       void fetchScene(task, pbc);
       try {
@@ -364,6 +374,7 @@ export default function App(): JSX.Element {
       setPbc(v);
       if (!selected) return;
       setScene(null);
+      setOverlayScene(null);
       void fetchScene(selected, v);
     },
     [selected, fetchScene],
@@ -687,6 +698,38 @@ export default function App(): JSX.Element {
     };
   }, [rightTab, selected, absPathOf, scfData, forceData, vibData, magData, showForces]);
 
+  // CONTCAR 叠加：开关打开才读（结构标签页按需）。没有 CONTCAR 就提示；
+  // 切 PBC 时 overlayScene 被清空，这里会按新模式重读。
+  useEffect(() => {
+    if (!showOverlay || !selected) return;
+    if (!selected.outputs.contcar) {
+      setOverlayScene(null);
+      setOverlayError("这个任务没有 CONTCAR");
+      return;
+    }
+    if (overlayScene) return;
+    const abs = absPathOf(selected);
+    if (!abs) return;
+    const sep = report && report.root.includes("\\") ? "\\" : "/";
+    const contcarPath = `${abs}${sep}CONTCAR`;
+    let cancelled = false;
+    setOverlayLoading(true);
+    setOverlayError(null);
+    void (async () => {
+      try {
+        const next = await api.scene(contcarPath, pbc);
+        if (!cancelled) setOverlayScene(next);
+      } catch (e) {
+        if (!cancelled) setOverlayError(describeError(e));
+      } finally {
+        if (!cancelled) setOverlayLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showOverlay, selected, overlayScene, absPathOf, pbc, report]);
+
   // 输入一致性检查同样按需：只在「输入检查」标签页激活时请求。
   // 换任务、切 profile 或点「重新检查」（checkNonce 递增）都会重跑。
   useEffect(() => {
@@ -979,6 +1022,12 @@ export default function App(): JSX.Element {
                             forces={forceData}
                             showForces={showForces}
                             onShowForcesChange={setShowForces}
+                            overlayScene={overlayScene}
+                            overlayLoading={overlayLoading}
+                            overlayError={overlayError}
+                            showOverlay={showOverlay}
+                            onShowOverlayChange={setShowOverlay}
+                            canOverlay={Boolean(selected?.outputs.contcar)}
                           />
                         ),
                       },

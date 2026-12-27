@@ -84,6 +84,12 @@ export interface SceneRenderer {
   /** 传入某个离子步的力（null 清除）。配合 options.showForces 生效。 */
   setForces(force: ForceSet | null): void;
 
+  /**
+   * 叠加的第二套结构（已对齐，null 清除）。
+   * 半透明绘制，不画键 / 晶胞；原结构与它共用同一套居中偏移。
+   */
+  setOverlay(overlay: StructureScene | null): void;
+
   /** 容器尺寸变了。 */
   resize(): void;
 

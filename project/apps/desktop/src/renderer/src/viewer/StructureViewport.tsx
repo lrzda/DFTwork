@@ -4,7 +4,8 @@ import type { ForcesResponse, StructureScene } from "@dftwork/shared";
 import { DEFAULT_OPTIONS, type RenderOptions } from "./SceneRenderer";
 import { ThreeRenderer } from "./ThreeRenderer";
 import { legendOf } from "./elements";
-import { isInsideCell } from "./geometry";
+import { isInsideCell, wrapToCell } from "./geometry";
+import { kabschAlign } from "./align";
 
 const { Text } = Typography;
 
@@ -30,6 +31,15 @@ interface Props {
   /** 力矢量开关；状态由父组件持有（打开时父组件负责按需请求力数据）。 */
   showForces: boolean;
   onShowForcesChange: (v: boolean) => void;
+  /** CONTCAR 的原始结构（未对齐）；null = 还没加载。 */
+  overlayScene: StructureScene | null;
+  overlayLoading: boolean;
+  overlayError: string | null;
+  /** 叠加开关；状态由父组件持有（打开时父组件按需读 CONTCAR）。 */
+  showOverlay: boolean;
+  onShowOverlayChange: (v: boolean) => void;
+  /** 这个任务有没有 CONTCAR（没有就禁用开关）。 */
+  canOverlay: boolean;
 }
 
 /**
@@ -48,6 +58,12 @@ export function StructureViewport({
   forces,
   showForces,
   onShowForcesChange,
+  overlayScene,
+  overlayLoading,
+  overlayError,
+  showOverlay,
+  onShowOverlayChange,
+  canOverlay,
 }: Props): JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ThreeRenderer | null>(null);
@@ -86,6 +102,37 @@ export function StructureViewport({
     rendererRef.current?.setForces(forceSets[forceSetIndex] ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forces, forceSetIndex, ready]);
+
+  /**
+   * CONTCAR 叠加：先对齐再交给渲染器。
+   *
+   * 对齐在两个都按当前 PBC 模式折回之后的坐标上做，保证与屏幕上显示的原结构一致；
+   * 原子数对不上就没法一一对应，只提示不做对齐。
+   */
+  const overlay = useMemo(() => {
+    if (!showOverlay || !scene || !overlayScene) return null;
+    if (scene.atoms.length !== overlayScene.atoms.length) {
+      return { scene: null as StructureScene | null, rmsd: null as number | null, mismatch: true };
+    }
+    const target = scene.atoms.map((a) => (pbc ? wrapToCell(a.position, scene.cell) : a.position));
+    const mobile = overlayScene.atoms.map((a) =>
+      pbc ? wrapToCell(a.position, overlayScene.cell) : a.position,
+    );
+    const aligned = kabschAlign(target, mobile);
+    return {
+      scene: {
+        ...overlayScene,
+        atoms: overlayScene.atoms.map((a, i) => ({ ...a, position: aligned.aligned[i] })),
+      } as StructureScene,
+      rmsd: aligned.rmsd,
+      mismatch: false,
+    };
+  }, [showOverlay, scene, overlayScene, pbc]);
+
+  useEffect(() => {
+    if (!ready) return;
+    rendererRef.current?.setOverlay(overlay?.scene ?? null);
+  }, [overlay, ready]);
 
   // 挂载一次：建渲染器，卸载时销毁（不销毁会泄漏 WebGL 上下文，切几次任务就白屏）
   useEffect(() => {
@@ -161,6 +208,28 @@ export function StructureViewport({
           <Tooltip title="这些原子的分数坐标落在 [0,1) 之外（MD 快照与优化后的结构很常见）。打开 PBC 开关可把它们折回原胞——代价是跨越边界的分子会被劈开">
             <Tag color="orange" style={{ cursor: "help", margin: 0 }}>
               {outsideCount} 个在盒外
+            </Tag>
+          </Tooltip>
+        )}
+        {showOverlay && overlayLoading && (
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            读取 CONTCAR…
+          </Text>
+        )}
+        {showOverlay && overlayError && (
+          <Text type="danger" style={{ fontSize: 12 }}>
+            {overlayError}
+          </Text>
+        )}
+        {showOverlay && overlay?.mismatch && (
+          <Tag color="red" style={{ margin: 0 }}>
+            原子数不同，无法对齐
+          </Tag>
+        )}
+        {showOverlay && overlay?.rmsd != null && (
+          <Tooltip title="Kabsch 对齐（只旋转 + 平移，不含镜像）后两套结构的均方根偏差">
+            <Tag color="purple" style={{ margin: 0, cursor: "help" }}>
+              RMSD {overlay.rmsd.toFixed(4)} Å
             </Tag>
           </Tooltip>
         )}
@@ -288,6 +357,33 @@ export function StructureViewport({
                 />
               </Tooltip>
             )}
+            {/* CONTCAR 叠加：第二套结构半透明球，Kabsch 对齐后显示 RMSD */}
+            <Tooltip
+              title={
+                canOverlay
+                  ? "把 CONTCAR 叠到当前结构上（半透明球），显示 Kabsch 对齐后的 RMSD"
+                  : "这个任务没有 CONTCAR（没跑完，或这一步不产生 CONTCAR）"
+              }
+            >
+              <Space size={4} style={{ cursor: "help" }}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    whiteSpace: "nowrap",
+                    color: showOverlay ? "#69b1ff" : "#8b9bb4",
+                    userSelect: "none",
+                  }}
+                >
+                  叠加
+                </Text>
+                <Switch
+                  size="small"
+                  checked={showOverlay}
+                  disabled={!canOverlay}
+                  onChange={onShowOverlayChange}
+                />
+              </Space>
+            </Tooltip>
             <Button size="small" onClick={() => rendererRef.current?.resetView()}>
               复位
             </Button>
