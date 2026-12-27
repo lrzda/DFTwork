@@ -27,6 +27,7 @@ export const IPC = {
   hermesChat: "core:hermes-chat",
   trajectory: "core:trajectory",
   checkInputs: "core:check-inputs",
+  saveFile: "file:save",
 } as const;
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC];
@@ -108,6 +109,20 @@ export interface CheckInputsRequest {
   profile: string;
 }
 
+/** 把一段内容存成文件：主进程弹保存对话框（E2E 下直接写沙箱目录）。 */
+export interface SaveFileRequest {
+  /** 建议文件名（含扩展名）；不允许出现路径分隔符或非法字符。 */
+  name: string;
+  content: string;
+  /** 默认 utf8；PNG 之类二进制用 base64。 */
+  encoding?: "utf8" | "base64";
+}
+
+export interface SaveFileResult {
+  saved: boolean;
+  path: string | null;
+}
+
 /** 四项属性查询共用同一个入参形状：给任务目录或文件都行。 */
 export interface TaskRequest {
   taskAbsPath: string;
@@ -147,4 +162,5 @@ export interface DftworkApi {
   hermesChat(req: HermesChatRequest): Promise<Envelope<import("./dto").AnalysisReport>>;
   trajectory(req: TrajectoryRequest): Promise<Envelope<import("./dto").TrajectoryReport>>;
   checkInputs(req: CheckInputsRequest): Promise<Envelope<import("./dto").InputCheckReport[]>>;
+  saveFile(req: SaveFileRequest): Promise<Envelope<SaveFileResult>>;
 }

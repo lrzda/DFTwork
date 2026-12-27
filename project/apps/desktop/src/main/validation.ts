@@ -58,6 +58,17 @@ export const requests = {
     rels: z.array(z.string().trim().min(1).max(4096)).min(1).max(500),
     profile: z.string().trim().min(1).max(64),
   }).strict(),
+  saveFile: z.object({
+    // 只接受纯文件名：不允许路径分隔符或 Windows 非法字符，避免 E2E 直写时穿越目录
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .refine((v) => !/[\\/:*?"<>|]/.test(v), "文件名不能含路径分隔符或非法字符"),
+    content: z.string().max(64_000_000),
+    encoding: z.enum(["utf8", "base64"]).optional(),
+  }).strict(),
   build: z.object({
     root: pathString,
     sourceRel: z.string().trim().min(1).max(4096),

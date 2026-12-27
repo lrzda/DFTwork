@@ -17,6 +17,7 @@ import type {
   MagnetizationReport,
   ScanReport,
   RollbackReport,
+  SaveFileResult,
   ScfSeries,
   StructureScene,
   VersionInfo,
@@ -117,6 +118,11 @@ export const api = {
     unwrap(bridge().trajectory({ taskAbsPath })),
   checkInputs: (root: string, rels: string[], profile: string): Promise<InputCheckReport[]> =>
     unwrap(bridge().checkInputs({ root, rels, profile })),
+  saveFile: (
+    name: string,
+    content: string,
+    encoding: "utf8" | "base64" = "utf8",
+  ): Promise<SaveFileResult> => unwrap(bridge().saveFile({ name, content, encoding })),
 };
 
 /** 把任意异常转成一句人话，用于界面提示。 */

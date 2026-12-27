@@ -1,4 +1,4 @@
-import { app, ipcMain } from "electron";
+import { app, dialog, ipcMain } from "electron";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -106,6 +106,29 @@ export function registerIpc(): void {
       for (const rel of req.rels) args.push("--task", rel);
       args.push("--profile", req.profile);
       return callCore(args);
+    }),
+  );
+  ipcMain.handle(IPC.saveFile, (_e, value: unknown) =>
+    wrap(async () => {
+      const req = parseRequest(requests.saveFile, value);
+      const payload = req.encoding === "base64" ? Buffer.from(req.content, "base64") : req.content;
+
+      // E2E：不弹系统保存对话框，直接写进沙箱指定的目录
+      const e2eDir = process.env.DFTWORK_E2E_SAVE_DIR;
+      if (e2eDir) {
+        await fs.mkdir(e2eDir, { recursive: true });
+        const target = path.join(e2eDir, req.name);
+        await fs.writeFile(target, payload);
+        return { saved: true, path: target };
+      }
+
+      const { canceled, filePath } = await dialog.showSaveDialog({
+        defaultPath: req.name,
+        filters: [{ name: "All Files", extensions: ["*"] }],
+      });
+      if (canceled || !filePath) return { saved: false, path: null };
+      await fs.writeFile(filePath, payload);
+      return { saved: true, path: filePath };
     }),
   );
   ipcMain.handle(IPC.build, (_e, value: unknown) =>

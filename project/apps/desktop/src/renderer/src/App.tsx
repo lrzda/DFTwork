@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Card,
+  Dropdown,
   Empty,
   Input,
   Modal,
@@ -12,7 +13,9 @@ import {
   Tabs,
   Tag,
   Typography,
+  message,
 } from "antd";
+import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
   CartesianGrid,
@@ -45,6 +48,22 @@ import type {
   VibrationReport,
 } from "@dftwork/shared";
 import { api, describeError } from "./api";
+import {
+  activeChartSvg,
+  chartSvgToPngBase64,
+  convergenceCsv,
+  forcesCsv,
+  magnetizationCsv,
+  markdownReport,
+  sceneToCif,
+  sceneToPoscar,
+  sceneToXyz,
+  scfCsv,
+  serializeChartSvg,
+  stressCsv,
+  vibrationsCsv,
+  type ExportKind,
+} from "./export";
 import { AiPanel } from "./AiPanel";
 import { BuildPanel } from "./BuildPanel";
 import { CheckPanel } from "./CheckPanel";
@@ -81,6 +100,48 @@ const STATUS_COLOR: Record<TaskStatusCode, string> = {
   NO_OUTPUT_EVIDENCE: "default",
   UNKNOWN: "orange",
 };
+
+/** 右侧「导出」下拉的菜单结构。key 即 ExportKind。 */
+const EXPORT_MENU_ITEMS: MenuProps["items"] = [
+  {
+    key: "grp-data",
+    type: "group",
+    label: "数据",
+    children: [
+      { key: "convergence-csv", label: "收敛 CSV" },
+      { key: "scf-csv", label: "SCF CSV" },
+      { key: "forces-csv", label: "力 CSV" },
+      { key: "stress-csv", label: "应力 CSV" },
+      { key: "vibrations-csv", label: "振动 CSV" },
+      { key: "magnetization-csv", label: "磁矩 CSV" },
+    ],
+  },
+  {
+    key: "grp-structure",
+    type: "group",
+    label: "结构",
+    children: [
+      { key: "structure-xyz", label: "结构 XYZ" },
+      { key: "structure-cif", label: "结构 CIF" },
+      { key: "structure-poscar", label: "结构 POSCAR" },
+    ],
+  },
+  {
+    key: "grp-chart",
+    type: "group",
+    label: "图表",
+    children: [
+      { key: "chart-svg", label: "图表 SVG" },
+      { key: "chart-png", label: "图表 PNG" },
+    ],
+  },
+  {
+    key: "grp-report",
+    type: "group",
+    label: "报告",
+    children: [{ key: "report-md", label: "Markdown 报告" }],
+  },
+];
 
 export default function App(): JSX.Element {
   // 冒烟/开发时可以通过 `?project=<路径>` 直接带初始目录（见 main/index.ts 的 DFTWORK_SMOKE_ROOT）
@@ -461,6 +522,122 @@ export default function App(): JSX.Element {
     }
   }, [report, checked, absPathOf]);
 
+  /** 把内容交给主进程落盘（弹保存对话框；E2E 下写沙箱目录）。 */
+  const saveExport = useCallback(
+    async (name: string, content: string, encoding: "utf8" | "base64" = "utf8"): Promise<void> => {
+      const result = await api.saveFile(name, content, encoding);
+      if (result.saved) message.success(`已保存：${result.path}`);
+    },
+    [],
+  );
+
+  /** 右侧「导出」下拉的统一入口：按 kind 取数据（缺的就现取）再落盘。 */
+  const runExport = useCallback(
+    async (kind: ExportKind): Promise<void> => {
+      if (!selected || !report) return;
+      const abs = absPathOf(selected);
+      const base = (selected.rel_path.split("/").pop() ?? "task").replace(/[\\/:*?"<>|]/g, "_");
+      try {
+        switch (kind) {
+          case "convergence-csv": {
+            const data = series ?? (abs ? await api.convergence(abs) : null);
+            if (!data) throw new Error("没有收敛数据");
+            await saveExport(`${base}-convergence.csv`, convergenceCsv(data));
+            break;
+          }
+          case "scf-csv": {
+            const data = scfData ?? (abs ? await api.scf(abs) : null);
+            if (!data) throw new Error("没有 SCF 数据");
+            await saveExport(`${base}-scf.csv`, scfCsv(data));
+            break;
+          }
+          case "forces-csv":
+          case "stress-csv": {
+            const data = forceData ?? (abs ? await api.forces(abs) : null);
+            if (!data) throw new Error("没有力 / 应力数据");
+            await saveExport(
+              `${base}-${kind === "forces-csv" ? "forces" : "stress"}.csv`,
+              kind === "forces-csv" ? forcesCsv(data) : stressCsv(data),
+            );
+            break;
+          }
+          case "vibrations-csv": {
+            const data = vibData ?? (abs ? await api.vibrations(abs) : null);
+            if (!data) throw new Error("没有振动数据");
+            await saveExport(`${base}-vibrations.csv`, vibrationsCsv(data));
+            break;
+          }
+          case "magnetization-csv": {
+            const data = magData ?? (abs ? await api.magnetization(abs) : null);
+            if (!data) throw new Error("没有磁矩数据");
+            await saveExport(`${base}-magnetization.csv`, magnetizationCsv(data));
+            break;
+          }
+          case "structure-xyz":
+          case "structure-cif":
+          case "structure-poscar": {
+            if (!scene) throw new Error("结构还没加载");
+            if (kind === "structure-xyz") await saveExport(`${base}.xyz`, sceneToXyz(scene));
+            else if (kind === "structure-cif") await saveExport(`${base}.cif`, sceneToCif(scene));
+            else await saveExport(`${base}.poscar`, sceneToPoscar(scene));
+            break;
+          }
+          case "chart-svg":
+          case "chart-png": {
+            const svg = activeChartSvg();
+            if (!svg) throw new Error("当前标签页没有图表（切到收敛 / SCF / 振动 / 力 / 磁矩 / 对比）");
+            const markup = serializeChartSvg(svg);
+            if (kind === "chart-svg") await saveExport(`${base}-chart.svg`, markup);
+            else await saveExport(`${base}-chart.png`, await chartSvgToPngBase64(markup), "base64");
+            break;
+          }
+          case "report-md": {
+            if (!abs) throw new Error("无法解析任务路径");
+            const [conv, scf, forces, vib, mag, check] = await Promise.allSettled([
+              api.convergence(abs),
+              api.scf(abs),
+              api.forces(abs),
+              api.vibrations(abs),
+              api.magnetization(abs),
+              api.checkInputs(report.root, [selected.rel_path], checkProfile),
+            ]);
+            const pick = <T,>(r: PromiseSettledResult<T>): T | null =>
+              r.status === "fulfilled" ? r.value : null;
+            const md = markdownReport({
+              task: selected,
+              generatedAt: new Date().toISOString(),
+              convergence: pick(conv) ?? series,
+              scf: pick(scf) ?? scfData,
+              forces: pick(forces) ?? forceData,
+              vibrations: pick(vib) ?? vibData,
+              magnetization: pick(mag) ?? magData,
+              check: pick(check)?.[0] ?? checkReport,
+              scene,
+            });
+            await saveExport(`${base}-report.md`, md);
+            break;
+          }
+        }
+      } catch (e) {
+        setError(describeError(e));
+      }
+    },
+    [
+      selected,
+      report,
+      series,
+      scfData,
+      forceData,
+      vibData,
+      magData,
+      checkReport,
+      checkProfile,
+      scene,
+      absPathOf,
+      saveExport,
+    ],
+  );
+
   // 属性面板**按需加载**：切到哪个标签页才请求哪个。
   // 一选中任务就把 OUTCAR 扫三遍（力、振动、磁矩各一遍）是纯浪费，
   // 几百 MB 的文件每遍要 10 秒。
@@ -748,6 +925,19 @@ export default function App(): JSX.Element {
           size="small"
           className="right-pane"
           title={selected ? selected.rel_path : "任务详情"}
+          extra={
+            <Dropdown
+              trigger={["click"]}
+              menu={{
+                items: EXPORT_MENU_ITEMS,
+                onClick: ({ key }) => void runExport(key as ExportKind),
+              }}
+            >
+              <Button size="small" disabled={!selected}>
+                导出
+              </Button>
+            </Dropdown>
+          }
           styles={{ body: { padding: "0 10px 8px" } }}
         >
           <Tabs
