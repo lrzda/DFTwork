@@ -100,6 +100,12 @@ impl<'a> CheckInputs<'a> {
                 }
             }
 
+            // 只传存在性：语义规则里 `ICHARG=11` 要判断有没有 CHGCAR，
+            // 但内容用不着（CHGCAR 动辄上百 MB）。
+            if self.fs.exists(&dir.join("CHGCAR")) {
+                files.push(("CHGCAR", String::new()));
+            }
+
             let mut report = validate_inputs(rel, profile, &files);
             for (name, error) in read_failures {
                 report.items.push(InputCheck::new(

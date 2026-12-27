@@ -85,6 +85,10 @@ pub fn validate_inputs(rel_path: &str, profile: &str, files: &[(&str, String)]) 
     items.push(check_kpoints(find_file(files, "KPOINTS")));
     items.push(check_profile(profile, incar.as_ref()));
 
+    // 语义级规则（上游 input-checker 没有）：检查「参数取值本身是否合理」，
+    // 而不仅是「文件之间齐不齐」。
+    items.extend(check_semantic_rules(incar.as_ref(), files));
+
     InputCheckReport::from_items(rel_path, items)
 }
 
@@ -328,6 +332,112 @@ fn check_kpoints(kpoints: Option<&str>) -> InputCheck {
             "无法从 KPOINTS 中解析网格（可能是 line-mode）",
         ),
     }
+}
+
+/// 语义级规则：检查 INCAR 取值本身是否合理、是否与目录内容配套。
+///
+/// 这些规则上游 `input-checker.js` 没有——它只做「有没有 / 一致不一致」。
+/// 每条规则都对应一种「按了运行键却白算机时」的常见事故。
+fn check_semantic_rules(incar: Option<&Incar>, files: &[(&str, String)]) -> Vec<InputCheck> {
+    let Some(incar) = incar else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+
+    let ibrion = incar.int("IBRION");
+    let nsw = incar.int("NSW").unwrap_or(0);
+
+    // ISPIN=2 但没给 MAGMOM：VASP 默认把每个原子初始磁矩设成 1，
+    // 对磁性体系来说通常不是你要的。
+    if incar.int("ISPIN") == Some(2) && incar.raw("MAGMOM").is_none() {
+        out.push(InputCheck::new(
+            "INCAR_ISPIN_MAGMOM",
+            InputCheckCode::Warn,
+            "ISPIN=2 但没有设置 MAGMOM：VASP 会把所有原子的初始磁矩设为 1",
+        ));
+    }
+
+    // ICHARG=11 需要读 CHGCAR，目录里没有就会直接报错退出。
+    if incar.int("ICHARG") == Some(11) && find_file(files, "CHGCAR").is_none() {
+        out.push(InputCheck::new(
+            "INCAR_ICHARG_CHGCAR",
+            InputCheckCode::Fail,
+            "ICHARG=11 需要读取 CHGCAR，但目录里没有 CHGCAR",
+        ));
+    }
+
+    // IBRION=1/2/3 做离子弛豫，NSW=0 意味着一步都不会走。
+    if let Some(ib) = ibrion {
+        if (1..=3).contains(&ib) && nsw == 0 {
+            out.push(InputCheck::new(
+                "INCAR_IBRION_NSW",
+                InputCheckCode::Fail,
+                format!("IBRION={ib} 是离子弛豫，但 NSW=0：一步都不会优化"),
+            ));
+        }
+    }
+
+    // ISIF=3 改晶胞，必须配合离子弛豫（IBRION=-1 是单点）。
+    if incar.int("ISIF") == Some(3) && ibrion == Some(-1) {
+        out.push(InputCheck::new(
+            "INCAR_ISIF_IBRION",
+            InputCheckCode::Fail,
+            "ISIF=3（优化晶胞）与 IBRION=-1（单点）冲突：不会做任何弛豫",
+        ));
+    }
+
+    // ENCUT 低于 POTCAR 的 ENMAX → 截断能不足（VASP 不报错，但结果不可靠）。
+    if let (Some(encut), Some(enmax)) = (
+        incar.float("ENCUT"),
+        find_file(files, "POTCAR").and_then(potcar_enmax),
+    ) {
+        if encut < enmax {
+            out.push(InputCheck::new(
+                "INCAR_ENCUT_ENMAX",
+                InputCheckCode::Warn,
+                format!("ENCUT={encut} 低于 POTCAR 的 ENMAX={enmax}：截断能不足"),
+            ));
+        }
+    }
+
+    // EDIFFG 正数 = 能量判据，负数 = 力判据。写成正数往往是想设力判据。
+    if let Some(ediffg) = incar.float("EDIFFG") {
+        if ediffg > 0.0 {
+            out.push(InputCheck::new(
+                "INCAR_EDIFFG_SIGN",
+                InputCheckCode::Warn,
+                format!(
+                    "EDIFFG={ediffg} 为正：正数是能量判据（eV），力判据要写负数（如 -0.03）"
+                ),
+            ));
+        }
+    }
+
+    out
+}
+
+/// 取 POTCAR 里各元素段 ENMAX 的最大值。
+fn potcar_enmax(text: &str) -> Option<f64> {
+    let mut max: Option<f64> = None;
+    for line in text.lines() {
+        let t = line.trim();
+        if !t.starts_with("ENMAX") {
+            continue;
+        }
+        let Some((_, rhs)) = t.split_once('=') else {
+            continue;
+        };
+        let Some(tok) = rhs
+            .split(|c: char| c == ';' || c.is_whitespace())
+            .find(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if let Ok(v) = tok.parse::<f64>() {
+            max = Some(max.map_or(v, |m| m.max(v)));
+        }
+    }
+    max
 }
 
 fn check_profile(profile: &str, incar: Option<&Incar>) -> InputCheck {
@@ -655,5 +765,127 @@ Direct
             }
         }
         assert_eq!(poscar_species(POSCAR_OK).unwrap(), from_scene);
+    }
+
+    const POTCAR_ENMAX: &str = "\
+PAW_PBE Si 01Jan2000
+   ENMAX  =  245.345; ENMIN =  184.009 eV
+   TITEL  = PAW_PBE Si 01Jan2000
+PAW_PBE O 01Jan2000
+   ENMAX  =  400.000; ENMIN =  300.000 eV
+   TITEL  = PAW_PBE O 01Jan2000
+";
+
+    fn semantic_files<'a>(incar: &'a str, potcar: &'a str) -> Vec<(&'a str, String)> {
+        vec![
+            file("POSCAR", POSCAR_OK),
+            file("POTCAR", potcar),
+            file("INCAR", incar),
+            file("KPOINTS", KPOINTS_OK),
+        ]
+    }
+
+    #[test]
+    fn ispin_without_magmom_warns() {
+        let files = semantic_files("ISPIN = 2\nNSW = 0\n", POTCAR_OK);
+        let report = validate_inputs("a", "basic-inputs", &files);
+        let item = report
+            .items
+            .iter()
+            .find(|i| i.rule == "INCAR_ISPIN_MAGMOM")
+            .unwrap();
+        assert_eq!(item.code, InputCheckCode::Warn);
+        assert_eq!(report.overall, InputCheckCode::Warn);
+    }
+
+    #[test]
+    fn ispin_with_magmom_does_not_warn() {
+        let files = semantic_files("ISPIN = 2\nMAGMOM = 1 1\nNSW = 0\n", POTCAR_OK);
+        let report = validate_inputs("a", "basic-inputs", &files);
+        assert!(report.items.iter().all(|i| i.rule != "INCAR_ISPIN_MAGMOM"));
+    }
+
+    #[test]
+    fn icharg_11_without_chgcar_fails() {
+        let files = semantic_files("ICHARG = 11\nNSW = 0\n", POTCAR_OK);
+        let report = validate_inputs("a", "basic-inputs", &files);
+        let item = report
+            .items
+            .iter()
+            .find(|i| i.rule == "INCAR_ICHARG_CHGCAR")
+            .unwrap();
+        assert_eq!(item.code, InputCheckCode::Fail);
+    }
+
+    #[test]
+    fn icharg_11_with_chgcar_is_ok() {
+        let mut files = semantic_files("ICHARG = 11\nNSW = 0\n", POTCAR_OK);
+        // 空内容只表示「目录里有 CHGCAR」——我们只关心存在性
+        files.push(("CHGCAR", String::new()));
+        let report = validate_inputs("a", "basic-inputs", &files);
+        assert!(report.items.iter().all(|i| i.rule != "INCAR_ICHARG_CHGCAR"));
+    }
+
+    #[test]
+    fn ibrion_relax_with_nsw_zero_fails() {
+        let files = semantic_files("IBRION = 2\nNSW = 0\n", POTCAR_OK);
+        let report = validate_inputs("a", "basic-inputs", &files);
+        let item = report
+            .items
+            .iter()
+            .find(|i| i.rule == "INCAR_IBRION_NSW")
+            .unwrap();
+        assert_eq!(item.code, InputCheckCode::Fail);
+    }
+
+    #[test]
+    fn isif3_with_single_point_fails() {
+        let files = semantic_files("ISIF = 3\nIBRION = -1\nNSW = 0\n", POTCAR_OK);
+        let report = validate_inputs("a", "basic-inputs", &files);
+        let item = report
+            .items
+            .iter()
+            .find(|i| i.rule == "INCAR_ISIF_IBRION")
+            .unwrap();
+        assert_eq!(item.code, InputCheckCode::Fail);
+    }
+
+    #[test]
+    fn encut_below_enmax_warns() {
+        let files = semantic_files("ENCUT = 300\nNSW = 0\n", POTCAR_ENMAX);
+        let report = validate_inputs("a", "basic-inputs", &files);
+        let item = report
+            .items
+            .iter()
+            .find(|i| i.rule == "INCAR_ENCUT_ENMAX")
+            .unwrap();
+        assert_eq!(item.code, InputCheckCode::Warn);
+        assert!(item.message.contains("400"));
+    }
+
+    #[test]
+    fn encut_at_or_above_enmax_is_ok() {
+        let files = semantic_files("ENCUT = 520\nNSW = 0\n", POTCAR_ENMAX);
+        let report = validate_inputs("a", "basic-inputs", &files);
+        assert!(report.items.iter().all(|i| i.rule != "INCAR_ENCUT_ENMAX"));
+    }
+
+    #[test]
+    fn positive_ediffg_warns() {
+        let files = semantic_files("EDIFFG = 0.03\nNSW = 0\n", POTCAR_OK);
+        let report = validate_inputs("a", "basic-inputs", &files);
+        let item = report
+            .items
+            .iter()
+            .find(|i| i.rule == "INCAR_EDIFFG_SIGN")
+            .unwrap();
+        assert_eq!(item.code, InputCheckCode::Warn);
+    }
+
+    #[test]
+    fn negative_ediffg_does_not_warn() {
+        let files = semantic_files("EDIFFG = -0.03\nNSW = 0\n", POTCAR_OK);
+        let report = validate_inputs("a", "basic-inputs", &files);
+        assert!(report.items.iter().all(|i| i.rule != "INCAR_EDIFFG_SIGN"));
     }
 }
