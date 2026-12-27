@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Empty, Slider, Space, Switch, Tag, Tooltip, Typography } from "antd";
-import type { StructureScene } from "@dftwork/shared";
+import { Button, Empty, Select, Slider, Space, Switch, Tag, Tooltip, Typography } from "antd";
+import type { ForcesResponse, StructureScene } from "@dftwork/shared";
 import { DEFAULT_OPTIONS, type RenderOptions } from "./SceneRenderer";
 import { ThreeRenderer } from "./ThreeRenderer";
 import { legendOf } from "./elements";
@@ -25,6 +25,11 @@ interface Props {
    */
   pbc: boolean;
   onPbcChange: (v: boolean) => void;
+  /** 力数据（可能还未加载）。用来在 3D 里画力矢量箭头。 */
+  forces: ForcesResponse | null;
+  /** 力矢量开关；状态由父组件持有（打开时父组件负责按需请求力数据）。 */
+  showForces: boolean;
+  onShowForcesChange: (v: boolean) => void;
 }
 
 /**
@@ -40,6 +45,9 @@ export function StructureViewport({
   error,
   pbc,
   onPbcChange,
+  forces,
+  showForces,
+  onShowForcesChange,
 }: Props): JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ThreeRenderer | null>(null);
@@ -57,6 +65,27 @@ export function StructureViewport({
   useEffect(() => {
     setOptions((o) => (o.wrapPbc === pbc ? o : { ...o, wrapPbc: pbc }));
   }, [pbc]);
+
+  // 力矢量开关同理：状态在父组件，这里只把它同步进渲染选项。
+  useEffect(() => {
+    setOptions((o) => (o.showForces === showForces ? o : { ...o, showForces }));
+  }, [showForces]);
+
+  // 离子步选择：默认最新一步（sets 是倒序的，0 = 最新）
+  const forceSets = forces?.forces.sets ?? [];
+  const [forceSetIndex, setForceSetIndex] = useState(0);
+
+  // 换任务 / 换文件后步号若越界就回到 0
+  useEffect(() => {
+    if (forceSetIndex >= forceSets.length) setForceSetIndex(0);
+  }, [forceSetIndex, forceSets.length]);
+
+  // 把选中的离子步交给渲染器；力数据或步号变了都会重画
+  useEffect(() => {
+    if (!ready) return;
+    rendererRef.current?.setForces(forceSets[forceSetIndex] ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forces, forceSetIndex, ready]);
 
   // 挂载一次：建渲染器，卸载时销毁（不销毁会泄漏 WebGL 上下文，切几次任务就白屏）
   useEffect(() => {
@@ -142,7 +171,7 @@ export function StructureViewport({
         )}
         <div style={{ flex: 1 }} />
         {hasScene && (
-          <Space size={10}>
+          <Space size={10} wrap>
             <Tooltip
               title={
                 pbc
@@ -154,6 +183,7 @@ export function StructureViewport({
                 <Text
                   style={{
                     fontSize: 12,
+                    whiteSpace: "nowrap",
                     color: pbc ? "#69b1ff" : "#8b9bb4",
                     userSelect: "none",
                   }}
@@ -184,6 +214,7 @@ export function StructureViewport({
                 <Text
                   style={{
                     fontSize: 12,
+                    whiteSpace: "nowrap",
                     color: options.showBonds ? "#69b1ff" : "#8b9bb4",
                     userSelect: "none",
                   }}
@@ -202,6 +233,7 @@ export function StructureViewport({
                 <Text
                   style={{
                     fontSize: 12,
+                    whiteSpace: "nowrap",
                     color: options.showCell ? "#69b1ff" : "#8b9bb4",
                     userSelect: "none",
                   }}
@@ -215,6 +247,47 @@ export function StructureViewport({
                 />
               </Space>
             </Tooltip>
+            {/* 力矢量：数据来自 OUTCAR 的 TOTAL-FORCE 段（按需加载），
+                箭头长度 ∝ |F|；只影响显示，不重新请求结构。 */}
+            <Tooltip title="按 OUTCAR 的 TOTAL-FORCE 画力矢量箭头：长度 ∝ |F|，最大力那支约为包围盒最长边的 35%">
+              <Space size={4} style={{ cursor: "help" }}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    whiteSpace: "nowrap",
+                    color: showForces ? "#69b1ff" : "#8b9bb4",
+                    userSelect: "none",
+                  }}
+                >
+                  力
+                </Text>
+                <Switch size="small" checked={showForces} onChange={onShowForcesChange} />
+              </Space>
+            </Tooltip>
+            {showForces && forceSets.length > 1 && (
+              <Select
+                size="small"
+                style={{ width: 96 }}
+                value={forceSetIndex}
+                onChange={(v: number) => setForceSetIndex(v)}
+                options={forceSets.map((s, i) => ({
+                  value: i,
+                  label: `第 ${s.ionic_index} 步`,
+                }))}
+              />
+            )}
+            {showForces && (
+              <Tooltip title="力矢量长度倍率">
+                <Slider
+                  style={{ width: 84, margin: 0 }}
+                  min={0.2}
+                  max={3}
+                  step={0.1}
+                  value={options.forceScale}
+                  onChange={(v) => setOptions((o) => ({ ...o, forceScale: v }))}
+                />
+              </Tooltip>
+            )}
             <Button size="small" onClick={() => rendererRef.current?.resetView()}>
               复位
             </Button>

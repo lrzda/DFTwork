@@ -75,6 +75,8 @@ function createWindow(): void {
     if (process.env.DFTWORK_SMOKE_WRAP) query.wrap = process.env.DFTWORK_SMOKE_WRAP;
     // 冒烟时可关掉成键显示，用于截「键 开 / 关」对比图
     if (process.env.DFTWORK_SMOKE_BONDS) query.bonds = process.env.DFTWORK_SMOKE_BONDS;
+    // 冒烟时可预置力矢量开关：forces=1
+    if (process.env.DFTWORK_SMOKE_FORCES) query.forces = process.env.DFTWORK_SMOKE_FORCES;
     if (process.env.DFTWORK_SMOKE_TAB) query.tab = process.env.DFTWORK_SMOKE_TAB;
     if (process.env.DFTWORK_SMOKE_PANEL) query.panel = process.env.DFTWORK_SMOKE_PANEL;
     // 结构视图的子标签：static / trajectory

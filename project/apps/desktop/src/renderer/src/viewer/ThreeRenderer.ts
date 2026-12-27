@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { StructureScene, Vec3 } from "@dftwork/shared";
+import type { ForceSet, StructureScene, Vec3 } from "@dftwork/shared";
 import { elementStyle } from "./elements";
 import {
   invert3x3,
@@ -40,6 +40,8 @@ export class ThreeRenderer implements SceneRenderer {
 
   private options: RenderOptions = { ...DEFAULT_OPTIONS };
   private data: StructureScene | null = null;
+  /** 当前要画的力（某一离子步）；null = 没有。 */
+  private forces: ForceSet | null = null;
   private effects: RenderEffect[] = [];
   private clock = new THREE.Clock();
   /** 原子球列表，顺序与 `data.atoms` 一致。轨迹播放只改这些 mesh 的位置。 */
@@ -148,6 +150,8 @@ export class ThreeRenderer implements SceneRenderer {
     const sphere = new THREE.SphereGeometry(1, 28, 20);
     const matByElement = new Map<string, THREE.MeshStandardMaterial>();
     const atomPositions: THREE.Vector3[] = [];
+    /** 每个原子的显示半径：力矢量要从球面出发，不能从球心（会被球吃掉一半）。 */
+    const atomRadii: number[] = [];
 
     for (const [i, atom] of data.atoms.entries()) {
       const style = elementStyle(atom.element);
@@ -163,6 +167,7 @@ export class ThreeRenderer implements SceneRenderer {
       const mesh = new THREE.Mesh(sphere, mat);
       const r = Math.max(style.radius * this.options.atomScale, 0.06);
       mesh.scale.setScalar(r);
+      atomRadii.push(r);
       const p = new THREE.Vector3(effective[i][0], effective[i][1], effective[i][2]).sub(center);
       mesh.position.copy(p);
       atomPositions.push(p);
@@ -192,7 +197,20 @@ export class ThreeRenderer implements SceneRenderer {
       );
     }
 
-    // ── 5. 相机自适应：按包围盒外接球算距离，45° 视场下留 1.55 倍余量
+    // ── 5. 力矢量箭头：长度 ∝ |F|（最大力 ≈ 包围盒最长边的 35%，可再乘用户倍率）
+    if (this.options.showForces && this.forces && this.forces.atoms.length > 0) {
+      root.add(
+        buildForceArrows({
+          forces: this.forces,
+          atomPositions,
+          atomRadii,
+          maxDim,
+          scale: this.options.forceScale,
+        }),
+      );
+    }
+
+    // ── 6. 相机自适应：按包围盒外接球算距离，45° 视场下留 1.55 倍余量
     const fovRad = (camera.fov * Math.PI) / 180;
     const radius = Math.sqrt(size.x ** 2 + size.y ** 2 + size.z ** 2) / 2 || maxDim / 2;
     const dist = (radius / Math.tan(fovRad / 2)) * 1.55;
@@ -209,9 +227,15 @@ export class ThreeRenderer implements SceneRenderer {
 
     this.home = { pos: camera.position.clone(), target: new THREE.Vector3(0, 0, 0) };
 
-    // ── 6. 自定义效果挂载点
+    // ── 7. 自定义效果挂载点
     const ctx: EffectContext = { root, scene: data, options: this.options };
     for (const e of this.effects) e.apply(ctx);
+  }
+
+  /** 换一份力数据（换离子步 / 换任务）。showForces 打开时会立刻重画。 */
+  setForces(force: ForceSet | null): void {
+    this.forces = force;
+    if (this.data) this.setScene(this.data);
   }
 
   /**
@@ -238,7 +262,15 @@ export class ThreeRenderer implements SceneRenderer {
   }
 
   setOptions(partial: Partial<RenderOptions>): void {
-    const geomAffecting: Array<keyof RenderOptions> = ["atomScale", "showCell", "showBonds", "cellColor", "wrapPbc"];
+    const geomAffecting: Array<keyof RenderOptions> = [
+      "atomScale",
+      "showCell",
+      "showBonds",
+      "showForces",
+      "forceScale",
+      "cellColor",
+      "wrapPbc",
+    ];
     const needsRebuild = geomAffecting.some((k) => partial[k] !== undefined);
     this.options = { ...this.options, ...partial };
     this.applyBackground();
@@ -457,6 +489,77 @@ function buildBonds(input: BondBuildInput): THREE.Group {
     const aGhost: Vec3 = [fa[0] - offset[0], fa[1] - offset[1], fa[2] - offset[2]];
     addStick(atomPositions[bond.b], toCart(aGhost));
     addGhost(bond.a, aGhost);
+  }
+
+  return group;
+}
+
+interface ForceArrowInput {
+  forces: ForceSet;
+  /** 与 `data.atoms` 一一对应的显示坐标（已减去几何中心）。 */
+  atomPositions: THREE.Vector3[];
+  /** 每个原子的显示半径，箭头从球面出发。 */
+  atomRadii: number[];
+  /** 包围盒最长边，用来把最大力映射成可见长度。 */
+  maxDim: number;
+  /** 用户长度倍率。 */
+  scale: number;
+}
+
+/**
+ * 力矢量箭头：每个受力不为 0 的原子一支（杆 + 锥头）。
+ *
+ * - 长度 ∝ |F|：最大力那支 ≈ 包围盒最长边 × 0.35 × scale（倍率 1 时）；
+ * - 起点从原子表面出发（从球心画会被原子球吃掉一半）；
+ * - 力来自 OUTCAR 的 TOTAL-FORCE 段，原子顺序与 POSCAR / CONTCAR 一致，
+ *   所以直接用 `atom.index` 对应场景里的原子。
+ */
+function buildForceArrows(input: ForceArrowInput): THREE.Group {
+  const { forces, atomPositions, atomRadii, maxDim, scale } = input;
+  const group = new THREE.Group();
+
+  const maxMag = forces.atoms.reduce((m, a) => Math.max(m, a.magnitude_ev_per_a), 0);
+  if (!(maxMag > 1e-9) || !(maxDim > 0)) return group;
+
+  const unit = (maxDim * 0.35 * scale) / maxMag;
+  const shaftGeom = new THREE.CylinderGeometry(1, 1, 1, 8, 1, false);
+  const headGeom = new THREE.ConeGeometry(1, 1, 14, 1);
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xff7a45,
+    emissive: 0x4a1800,
+    roughness: 0.4,
+    metalness: 0.15,
+  });
+  const up = new THREE.Vector3(0, 1, 0);
+  const shaftRadius = Math.max(maxDim * 0.012, 0.035);
+
+  for (const atom of forces.atoms) {
+    const origin = atomPositions[atom.index];
+    if (!origin) continue;
+    const [fx, fy, fz] = atom.force;
+    const mag = Math.hypot(fx, fy, fz);
+    if (!(mag > 1e-9)) continue;
+
+    const dir = new THREE.Vector3(fx, fy, fz).normalize();
+    const len = mag * unit;
+    if (!(len > 1e-4)) continue;
+
+    const headLen = Math.min(len * 0.3, maxDim * 0.12);
+    const shaftLen = Math.max(len - headLen, 1e-4);
+    // 从原子球面出发（从球心画会被球体遮掉一截）
+    const start = origin.clone().addScaledVector(dir, (atomRadii[atom.index] ?? 0.2) + shaftRadius * 0.5);
+
+    const shaft = new THREE.Mesh(shaftGeom, material);
+    shaft.position.copy(start).addScaledVector(dir, shaftLen / 2);
+    shaft.scale.set(shaftRadius, shaftLen, shaftRadius);
+    shaft.quaternion.setFromUnitVectors(up, dir);
+    group.add(shaft);
+
+    const head = new THREE.Mesh(headGeom, material);
+    head.position.copy(start).addScaledVector(dir, shaftLen + headLen / 2);
+    head.scale.set(shaftRadius * 2.4, headLen, shaftRadius * 2.4);
+    head.quaternion.setFromUnitVectors(up, dir);
+    group.add(head);
   }
 
   return group;

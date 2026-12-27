@@ -1,4 +1,4 @@
-import type { StructureScene } from "@dftwork/shared";
+import type { ForceSet, StructureScene } from "@dftwork/shared";
 
 /**
  * 结构渲染器接口（ADR-011）。
@@ -15,6 +15,10 @@ export interface RenderOptions {
   showCell: boolean;
   /** 是否画化学键（`scene.bonds` 为空时无效）。 */
   showBonds: boolean;
+  /** 是否画力矢量箭头（数据由 `setForces` 传入）。 */
+  showForces: boolean;
+  /** 力矢量长度倍率：1 = 最大力箭头 ≈ 包围盒最长边的 35%。 */
+  forceScale: number;
   /**
    * 是否把原子折回原胞（PBC wrap）。
    *
@@ -35,6 +39,8 @@ export const DEFAULT_OPTIONS: RenderOptions = {
   atomScale: 0.32,
   showCell: true,
   showBonds: true,
+  showForces: false,
+  forceScale: 1,
   wrapPbc: false,
   background: "transparent",
   cellColor: "#5b7089",
@@ -74,6 +80,9 @@ export interface SceneRenderer {
 
   /** 改渲染参数（会原地更新，不重建场景数据）。 */
   setOptions(options: Partial<RenderOptions>): void;
+
+  /** 传入某个离子步的力（null 清除）。配合 options.showForces 生效。 */
+  setForces(force: ForceSet | null): void;
 
   /** 容器尺寸变了。 */
   resize(): void;

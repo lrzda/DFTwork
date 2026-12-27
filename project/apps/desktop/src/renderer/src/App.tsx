@@ -187,6 +187,10 @@ export default function App(): JSX.Element {
   const [checkReport, setCheckReport] = useState<InputCheckReport | null>(null);
   const [checkLoading, setCheckLoading] = useState(false);
   const [checkNonce, setCheckNonce] = useState(0);
+  /** 3D 结构里的力矢量开关（父组件持有：打开时按需去取力数据）。可由 ?forces=1 预置。 */
+  const [showForces, setShowForces] = useState(
+    () => new URLSearchParams(window.location.search).get("forces") === "1",
+  );
   /** 左侧表格里勾选的任务（rel_path），用于多任务对比。 */
   const [checked, setChecked] = useState<string[]>([]);
   const [compareData, setCompareData] = useState<CompareReport | null>(null);
@@ -650,17 +654,18 @@ export default function App(): JSX.Element {
       (rightTab === "scf" && !scfData) ||
       (rightTab === "force" && !forceData) ||
       (rightTab === "vibration" && !vibData) ||
-      (rightTab === "magnetization" && !magData);
+      (rightTab === "magnetization" && !magData) ||
+      (rightTab === "structure" && showForces && !forceData);
     if (!need) return;
 
     let cancelled = false;
     const load = async (): Promise<void> => {
-      setPanelLoading(rightTab);
+      setPanelLoading(rightTab === "structure" ? "力矢量" : rightTab);
       try {
         if (rightTab === "scf") {
           const d = await api.scf(abs);
           if (!cancelled) setScfData(d);
-        } else if (rightTab === "force") {
+        } else if (rightTab === "force" || rightTab === "structure") {
           const d = await api.forces(abs);
           if (!cancelled) setForceData(d);
         } else if (rightTab === "vibration") {
@@ -680,7 +685,7 @@ export default function App(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [rightTab, selected, absPathOf, scfData, forceData, vibData, magData]);
+  }, [rightTab, selected, absPathOf, scfData, forceData, vibData, magData, showForces]);
 
   // 输入一致性检查同样按需：只在「输入检查」标签页激活时请求。
   // 换任务、切 profile 或点「重新检查」（checkNonce 递增）都会重跑。
@@ -971,6 +976,9 @@ export default function App(): JSX.Element {
                             error={sceneError}
                             pbc={pbc}
                             onPbcChange={handlePbcChange}
+                            forces={forceData}
+                            showForces={showForces}
+                            onShowForcesChange={setShowForces}
                           />
                         ),
                       },
