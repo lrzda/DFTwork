@@ -26,6 +26,7 @@ export const IPC = {
   analyze: "core:analyze",
   hermesChat: "core:hermes-chat",
   trajectory: "core:trajectory",
+  checkInputs: "core:check-inputs",
 } as const;
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC];
@@ -98,6 +99,15 @@ export interface CompareRequest {
   taskAbsPaths: string[];
 }
 
+/** 输入一致性检查。`profile` 是规则 ID，见 `domain::INPUT_CHECK_PROFILE_IDS`。 */
+export interface CheckInputsRequest {
+  root: string;
+  /** 任务路径，相对 root。 */
+  rels: string[];
+  /** basic-inputs / static-scf / structure-optimization / frequency-zpe / aimd / neb */
+  profile: string;
+}
+
 /** 四项属性查询共用同一个入参形状：给任务目录或文件都行。 */
 export interface TaskRequest {
   taskAbsPath: string;
@@ -136,4 +146,5 @@ export interface DftworkApi {
   analyze(req: AnalyzeRequest): Promise<Envelope<import("./dto").AnalysisReport>>;
   hermesChat(req: HermesChatRequest): Promise<Envelope<import("./dto").AnalysisReport>>;
   trajectory(req: TrajectoryRequest): Promise<Envelope<import("./dto").TrajectoryReport>>;
+  checkInputs(req: CheckInputsRequest): Promise<Envelope<import("./dto").InputCheckReport[]>>;
 }

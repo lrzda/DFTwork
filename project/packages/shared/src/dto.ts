@@ -21,6 +21,34 @@ export interface StatusEvidence {
   excerpt: string;
 }
 
+/** 输入一致性检查的结论等级（与 Rust 的 InputCheckCode 对齐）。 */
+export type InputCheckCode =
+  | "NOT_REQUESTED"
+  | "NOT_CHECKED"
+  | "PASS"
+  | "WARN"
+  | "FAIL";
+
+export interface InputCheck {
+  /** 检查项名，如 `POSCAR_POTCAR_ORDER`、`SELECTIVE_DYNAMICS`、`PROFILE_RULES`。 */
+  rule: string;
+  code: InputCheckCode;
+  message: string;
+  evidence: StatusEvidence[];
+}
+
+/**
+ * 一个任务的输入检查汇总。
+ *
+ * 注意 `overall` 是各 item 的最坏值（NOT_REQUESTED < PASS < NOT_CHECKED < WARN < FAIL），
+ * 不是「总分」——逐项保留的原因就是「3 项通过 1 项警告」比「总体：警告」有用。
+ */
+export interface InputCheckReport {
+  rel_path: string;
+  overall: InputCheckCode;
+  items: InputCheck[];
+}
+
 export interface InputPresence {
   poscar: boolean;
   incar: boolean;

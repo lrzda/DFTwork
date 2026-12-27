@@ -53,6 +53,11 @@ export const requests = {
   compare: z.object({
     taskAbsPaths: z.array(pathString).min(2).max(100),
   }).strict(),
+  checkInputs: z.object({
+    root: pathString,
+    rels: z.array(z.string().trim().min(1).max(4096)).min(1).max(500),
+    profile: z.string().trim().min(1).max(64),
+  }).strict(),
   build: z.object({
     root: pathString,
     sourceRel: z.string().trim().min(1).max(4096),

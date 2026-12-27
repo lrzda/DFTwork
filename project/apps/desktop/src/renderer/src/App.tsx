@@ -33,6 +33,7 @@ import type {
   ConvergenceSeries,
   ForcesResponse,
   HermesCapability,
+  InputCheckReport,
   MagnetizationReport,
   ScanReport,
   RollbackReport,
@@ -46,6 +47,7 @@ import type {
 import { api, describeError } from "./api";
 import { AiPanel } from "./AiPanel";
 import { BuildPanel } from "./BuildPanel";
+import { CheckPanel } from "./CheckPanel";
 import {
   ComparePanel,
   ForcePanel,
@@ -63,6 +65,7 @@ const { Title, Text, Paragraph } = Typography;
 type PanelKey =
   | "structure"
   | "convergence"
+  | "check"
   | "scf"
   | "vibration"
   | "force"
@@ -118,6 +121,11 @@ export default function App(): JSX.Element {
   const [vibData, setVibData] = useState<VibrationReport | null>(null);
   const [magData, setMagData] = useState<MagnetizationReport | null>(null);
   const [panelLoading, setPanelLoading] = useState<string | null>(null);
+  // 输入一致性检查：profile 决定用哪套规则，nonce 用于「重新检查」按钮。
+  const [checkProfile, setCheckProfile] = useState("basic-inputs");
+  const [checkReport, setCheckReport] = useState<InputCheckReport | null>(null);
+  const [checkLoading, setCheckLoading] = useState(false);
+  const [checkNonce, setCheckNonce] = useState(0);
   /** 左侧表格里勾选的任务（rel_path），用于多任务对比。 */
   const [checked, setChecked] = useState<string[]>([]);
   const [compareData, setCompareData] = useState<CompareReport | null>(null);
@@ -195,6 +203,7 @@ export default function App(): JSX.Element {
     setForceData(null);
     setVibData(null);
     setMagData(null);
+    setCheckReport(null);
     setPanelLoading(null);
     setChecked([]);
     setCompareData(null);
@@ -271,6 +280,7 @@ export default function App(): JSX.Element {
       setForceData(null);
       setVibData(null);
       setMagData(null);
+      setCheckReport(null);
       // 结构与收敛互不阻塞：一边失败不该让另一边也空着
       void fetchScene(task, pbc);
       try {
@@ -494,6 +504,28 @@ export default function App(): JSX.Element {
       cancelled = true;
     };
   }, [rightTab, selected, absPathOf, scfData, forceData, vibData, magData]);
+
+  // 输入一致性检查同样按需：只在「输入检查」标签页激活时请求。
+  // 换任务、切 profile 或点「重新检查」（checkNonce 递增）都会重跑。
+  useEffect(() => {
+    if (!selected || rightTab !== "check" || !report) return;
+    let cancelled = false;
+    setCheckLoading(true);
+    setCheckReport(null);
+    void (async () => {
+      try {
+        const reports = await api.checkInputs(report.root, [selected.rel_path], checkProfile);
+        if (!cancelled) setCheckReport(reports[0] ?? null);
+      } catch (e) {
+        if (!cancelled) setError(describeError(e));
+      } finally {
+        if (!cancelled) setCheckLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [rightTab, selected, report, checkProfile, checkNonce]);
 
   // `?compare=<rel1>,<rel2>`：自动勾选这些任务（冒烟截图与分享链接用）
   useEffect(() => {
@@ -797,6 +829,20 @@ export default function App(): JSX.Element {
                   ) : (
                     <Empty description={selected ? "没有读到离子步" : "选一个任务"} />
                   ),
+              },
+              {
+                key: "check",
+                label: "输入检查",
+                children: (
+                  <CheckPanel
+                    report={checkReport}
+                    loading={checkLoading}
+                    profile={checkProfile}
+                    hasTask={Boolean(selected)}
+                    onProfileChange={setCheckProfile}
+                    onRun={() => setCheckNonce((n) => n + 1)}
+                  />
+                ),
               },
               {
                 key: "scf",

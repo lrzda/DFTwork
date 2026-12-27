@@ -99,6 +99,15 @@ export function registerIpc(): void {
       return callCore(["compare", ...req.taskAbsPaths]);
     }),
   );
+  ipcMain.handle(IPC.checkInputs, (_e, value: unknown) =>
+    wrap(() => {
+      const req = parseRequest(requests.checkInputs, value);
+      const args = ["check-inputs", req.root];
+      for (const rel of req.rels) args.push("--task", rel);
+      args.push("--profile", req.profile);
+      return callCore(args);
+    }),
+  );
   ipcMain.handle(IPC.build, (_e, value: unknown) =>
     wrap(() => {
       const req = parseRequest(requests.build, value);

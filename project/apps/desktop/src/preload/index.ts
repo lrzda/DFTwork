@@ -27,6 +27,7 @@ const api: DftworkApi = {
   analyze: (req) => ipcRenderer.invoke(IPC.analyze, req),
   hermesChat: (req) => ipcRenderer.invoke(IPC.hermesChat, req),
   trajectory: (req) => ipcRenderer.invoke(IPC.trajectory, req),
+  checkInputs: (req) => ipcRenderer.invoke(IPC.checkInputs, req),
 };
 
 contextBridge.exposeInMainWorld("dftwork", api);

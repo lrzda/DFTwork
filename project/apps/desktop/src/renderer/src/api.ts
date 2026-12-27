@@ -13,6 +13,7 @@ import type {
   ErrorPayload,
   ForcesResponse,
   HermesCapability,
+  InputCheckReport,
   MagnetizationReport,
   ScanReport,
   RollbackReport,
@@ -114,6 +115,8 @@ export const api = {
     unwrap(bridge().hermesChat({ root, message, sessionId, model, provider, maxTurns })),
   trajectory: (taskAbsPath: string): Promise<TrajectoryReport> =>
     unwrap(bridge().trajectory({ taskAbsPath })),
+  checkInputs: (root: string, rels: string[], profile: string): Promise<InputCheckReport[]> =>
+    unwrap(bridge().checkInputs({ root, rels, profile })),
 };
 
 /** 把任意异常转成一句人话，用于界面提示。 */
