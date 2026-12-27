@@ -16,6 +16,7 @@ const cases = [
   ["force arrows toggle loads forces and switches ionic step", "forces.e2e.cjs", 60_000],
   ["overlay shows CONTCAR RMSD and toggles", "overlay.e2e.cjs", 60_000],
   ["moment arrows toggle loads per-atom magnetization", "moments.e2e.cjs", 60_000],
+  ["file watching auto-refreshes task list", "watch.e2e.cjs", 60_000],
 ];
 
 function stopProcessTree(child) {
