@@ -12,6 +12,7 @@ const cases = [
   ["stale IPC responses cannot replace newer UI state", "stale-responses.e2e.cjs", 90_000],
   ["Hermes chat resumes and follows the scanned project", "hermes-chat.e2e.cjs", 90_000],
   ["input check panel renders result and re-requests", "check-inputs.e2e.cjs", 90_000],
+  ["export menu writes csv / structure / chart / report files", "export.e2e.cjs", 90_000],
 ];
 
 function stopProcessTree(child) {
