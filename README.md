@@ -71,7 +71,7 @@ cp D:/dftwork-target/release/vaspcore.exe target/release/vaspcore.exe
 pnpm test:desktop
 ```
 
-该命令构建生产 Electron 页面，并运行 7 组永久回归：写入恢复/回滚、桌面单实例、四类过期响应保护、Hermes 对话与项目切换、输入检查面板（渲染 FAIL 结果、IPC 校验、切 profile / 重新检查 / 切任务重新请求）、导出（点「导出」菜单 → 断言 CSV / XYZ / CIF / POSCAR / SVG / PNG / Markdown 写出的文件内容），以及 3D 力矢量开关（开 → 按需取 OUTCAR 的力 → 出现「第 N 步」下拉；关 → 下拉消失）。写入和 Hermes 场景使用真实 Rust 内核；竞态场景使用真实生产 React/preload 与可控模拟 IPC，不代表真实后端延迟测试。测试项目与 Electron 用户目录均隔离在临时目录，结束后自动清理，不调用真实 Hermes。
+该命令构建生产 Electron 页面，并运行 8 组永久回归：写入恢复/回滚、桌面单实例、四类过期响应保护、Hermes 对话与项目切换、输入检查面板（渲染 FAIL 结果、IPC 校验、切 profile / 重新检查 / 切任务重新请求）、导出（点「导出」菜单 → 断言 CSV / XYZ / CIF / POSCAR / SVG / PNG / Markdown 写出的文件内容）、3D 力矢量开关（开 → 按需取 OUTCAR 的力 → 出现「第 N 步」下拉；关 → 下拉消失），以及结构叠加（开 → 读 CONTCAR → 出现 RMSD 标签；关 → 消失）。写入和 Hermes 场景使用真实 Rust 内核；竞态场景使用真实生产 React/preload 与可控模拟 IPC，不代表真实后端延迟测试。测试项目与 Electron 用户目录均隔离在临时目录，结束后自动清理，不调用真实 Hermes。
 
 `.github/workflows/ci.yml` 已配置 Windows CI，执行 golden 重建校验、Rust 全量测试/检查、TypeScript typecheck、Electron 构建与上述端到端测试。此前三次远端运行全部失败，两处根因已在 v0.3.1 修复，最新运行（`d5c6b35`）**2m49s 全绿**：`rust-toolchain.toml` 把 target triple 写进了 `channel`（新版 rustup 报 `target tuple in channel name`），以及 Hermes 对话测试假定临时目录路径不含 8.3 短名（Rust 与 e2e 各一处）。CI 同时改用官方 npm / Electron 源，不再走 `project/.npmrc` 的国内镜像。
 
@@ -85,7 +85,7 @@ pnpm test:desktop
 | 每原子力 + 应力张量 | `forces` | 受力排行 + 应力表 | 首离子步编号已修正 |
 | 振动频率 + 力常数矩阵 | `vibrations` | 频谱柱图 + 热图 | 以现有 OUTCAR 数据为限 |
 | 总磁矩演化 | `magnetization` | 磁矩曲线 | 逐原子磁矩取决于 OUTCAR 是否有对应表 |
-| 3D 结构（成键 / PBC / 镜像原子 / 力矢量箭头） | `scene` + `forces` | three.js 看板：PBC、原子球大小、键/晶胞开关、力矢量开关（离子步下拉 + 长度倍率） | 渲染器注册表尚未实现；力矢量只画最新一屏（sets 倒序，可切步） |
+| 3D 结构（成键 / PBC / 镜像原子 / 力矢量箭头 / CONTCAR 叠加） | `scene` + `forces` | three.js 看板：PBC、原子球大小、键/晶胞开关、力矢量开关（离子步下拉 + 长度倍率）、叠加开关 + RMSD 标签 | 渲染器注册表尚未实现；叠加仅支持原结构 ↔ CONTCAR（原子数须一致，Kabsch 对齐）；无 PBC 叠加时的边界镜像 |
 | 多任务对比（INCAR diff + 曲线） | `compare` | 差异表 + 叠加图 | 扫描/结构/收敛/对比均有模拟 IPC 永久乱序回归，未覆盖真实后端延迟 |
 | 输入一致性检查 | `check-inputs` | 右侧「输入检查」标签页 | POSCAR↔POTCAR 元素顺序、Selective dynamics 标记、KPOINTS 网格、INCAR 可解析性、6 种 profile 规则；另有 6 条语义级规则（ISPIN/MAGMOM、ICHARG/CHGCAR、IBRION/NSW、ISIF/IBRION、ENCUT/ENMAX、EDIFFG 符号） |
 | 导出 | —（界面「导出」下拉） | 右侧「导出」下拉 | 收敛/SCF/力/应力/振动/磁矩 CSV；结构 XYZ（带 Lattice）/ CIF / POSCAR；当前标签页图表 SVG / PNG；一页纸 Markdown 报告。POSCAR 由场景重写，不保留 Selective dynamics 标记 |

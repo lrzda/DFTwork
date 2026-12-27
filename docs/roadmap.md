@@ -65,7 +65,7 @@ P0 完成不代表备份可替代独立数据备份。桌面单实例锁现已�
 
 ### P3：补齐工程化与发布验收（本机发布验收已完成）
 
-桌面单实例锁已落地并通过真实双进程验收：第二实例以退出码 0 退出，首实例已有窗口恢复、显示并聚焦。P0 UI 往返、单实例、四类过期响应、Hermes mock 对话、输入检查面板、导出和 3D 力矢量共 7 组场景已沉淀为永久测试，由 `pnpm test:desktop` 统一构建和运行。该锁仅约束桌面应用，不保护外部 CLI 或其他进程并发写同一项目。
+桌面单实例锁已落地并通过真实双进程验收：第二实例以退出码 0 退出，首实例已有窗口恢复、显示并聚焦。P0 UI 往返、单实例、四类过期响应、Hermes mock 对话、输入检查面板、导出、3D 力矢量和结构叠加共 8 组场景已沉淀为永久测试，由 `pnpm test:desktop` 统一构建和运行。该锁仅约束桌面应用，不保护外部 CLI 或其他进程并发写同一项目。
 
 1. 已新增 Windows CI，运行 golden 重建校验、`cargo test --workspace`、`cargo check --workspace`、前端 typecheck/build 和真实 CLI/Electron 集成测试。远端推送暴露了两处必红根因，均在 v0.3.1 修复，**最新运行（`d5c6b35`）2m49s 全绿**：`rust-toolchain.toml` 的 channel 写成 `stable-x86_64-pc-windows-gnu` 被新版 rustup 拒绝（`target tuple in channel name`）；Hermes 对话测试假定临时目录路径不含 8.3 短名（Rust 与 e2e 各一处）。CI 另改用官方 npm / Electron 源。
 2. 已加入 3 个入库合成夹具、显式必需清单和可重复生成的 golden；缺文件/读取失败会报错，重复生成无差异，CI 会检查基准漂移。
@@ -83,9 +83,10 @@ P0 完成不代表备份可替代独立数据备份。桌面单实例锁现已�
 - 另有 6 条语义级规则（上游 input-checker 没有）：`INCAR_ISPIN_MAGMOM`、`INCAR_ICHARG_CHGCAR`、`INCAR_IBRION_NSW`、`INCAR_ISIF_IBRION`、`INCAR_ENCUT_ENMAX`、`INCAR_EDIFFG_SIGN`。
 - 界面：右侧新增「输入检查」标签页（profile 下拉 + 逐项结果表，evidence 可展开）；IPC 通道 `core:check-inputs`，经 shared 类型 / Zod 校验 / preload / api.ts 全链路。
 - `cargo test --workspace --locked` 共 **152 项通过**（domain 103、application 13、CLI 契约 13、infrastructure 2、parity 1、解析回归 2、persistence 8、write_safety 10）；新增 domain 22 项 + CLI 契约 2 项。
-- 新增 1 组永久 Electron E2E（`check-inputs.e2e.cjs`）：真启动 app → 自动选中 task-bad → 断言 FAIL / 顺序不一致 / PASS 项 → 空 rels 被 Zod 拒 → 好任务 PASS → UI 切 profile 重跑 → 重新检查 → 点任务行切换。`pnpm test:desktop` 现为 7 组。
+- 新增 1 组永久 Electron E2E（`check-inputs.e2e.cjs`）：真启动 app → 自动选中 task-bad → 断言 FAIL / 顺序不一致 / PASS 项 → 空 rels 被 Zod 拒 → 好任务 PASS → UI 切 profile 重跑 → 重新检查 → 点任务行切换。`pnpm test:desktop` 现为 8 组。
 - 导出：右侧「导出」下拉可导出 收敛/SCF/力/应力/振动/磁矩 CSV、结构 XYZ（带 Lattice）/ CIF / POSCAR、当前标签页图表 SVG / PNG，以及一页纸 Markdown 报告。落盘走新 IPC `file:save`（主进程弹保存对话框；文件名/大小过 Zod；E2E 用 `DFTWORK_E2E_SAVE_DIR` 直写沙箱）。新增 `export.e2e.cjs` 永久 E2E。
 - 3D 力矢量箭头：结构看板加「力」开关（按需向内核要 OUTCAR 的 TOTAL-FORCE）；箭头从原子表面出发、长度 ∝ |F|（最大力 ≈ 包围盒最长边 35% × 倍率），可按离子步切换并发下（下拉 + 长度倍率滑块）。新增 `forces.e2e.cjs` 永久 E2E。
+- 结构叠加 + RMSD：结构看板加「叠加」开关（按需读同任务 CONTCAR），Kabsch 对齐（纯旋转 + 平移，含反演修正 / 平面 / 共线退化）后画成青色半透明 ghost；信息行显示 RMSD 标签；无 CONTCAR 时开关禁用。新增 `overlay.e2e.cjs` 永久 E2E。
 
 ### 0.3.1（2026-11-23）
 
